@@ -1,0 +1,33 @@
+-- db/schema.sql — idempotent, läuft in der Database agent_tasks.
+CREATE TABLE IF NOT EXISTS tasks (
+  id            BIGSERIAL PRIMARY KEY,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  source        TEXT NOT NULL,
+  agent_type    TEXT NOT NULL,
+  description   TEXT NOT NULL,
+  deliver_via   TEXT,
+  deliver_to    TEXT,
+  payload_json  JSONB,
+  scheduled_for TIMESTAMPTZ,
+  status        TEXT NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued','running','done','failed','cancelled')),
+  result        TEXT,
+  error         TEXT,
+  started_at    TIMESTAMPTZ,
+  finished_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_claim
+  ON tasks(status, scheduled_for) WHERE status = 'queued';
+
+CREATE TABLE IF NOT EXISTS monthly_spend (
+  month   TEXT PRIMARY KEY,          -- 'YYYY-MM'
+  usd     NUMERIC(10,4) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS heartbeat (
+  name    TEXT PRIMARY KEY,          -- 'worker'
+  seen_at TIMESTAMPTZ NOT NULL
+);
+
+GRANT ALL ON ALL TABLES IN SCHEMA public TO agent;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO agent;
