@@ -16,7 +16,7 @@ log = logging.getLogger("home-mcp")
 
 # MCP-SDK 2.0: MCPServer ersetzt das frühere FastMCP; Host/Port/Pfad werden
 # nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
-mcp = MCPServer("heim-agent")
+mcp = MCPServer("agent-tasks")
 
 
 def _connect() -> psycopg.Connection:
@@ -25,7 +25,12 @@ def _connect() -> psycopg.Connection:
 
 @mcp.tool()
 def add_task(description: str, agent_type: str = "research") -> str:
-    """Neue Aufgabe in die Heim-Queue legen. agent_type: research|reminder|booking|other."""
+    """Einen Agent-Task anlegen — eine Aufgabe, die der Heim-Agent spaeter
+    unbeaufsichtigt recherchiert und beantwortet (Fahrzeiten, Preise,
+    Oeffnungszeiten, wiederkehrende Zusammenfassungen).
+
+    agent_type: research | reminder | booking | other.
+    """
     log.info("add_task: %s", description[:80])
     conn = _connect()
     try:
@@ -39,7 +44,10 @@ def add_task(description: str, agent_type: str = "research") -> str:
 
 @mcp.tool()
 def list_tasks(status: str = "") -> str:
-    """Aufgaben auflisten. status leer = alle; sonst queued|running|done|failed|cancelled."""
+    """Agent-Tasks auflisten — was wartet, laeuft oder erledigt ist.
+
+    status leer = alle; sonst queued | running | done | failed | cancelled.
+    """
     conn = _connect()
     try:
         rows = queue.list_tasks(conn, status=status or None)
@@ -55,7 +63,7 @@ def list_tasks(status: str = "") -> str:
 
 @mcp.tool()
 def get_task_result(task_id: int) -> str:
-    """Ergebnis und Status einer Aufgabe abrufen."""
+    """Ergebnis und Status eines Agent-Tasks abrufen."""
     conn = _connect()
     try:
         t = queue.get_task(conn, task_id)
@@ -78,7 +86,7 @@ def get_task_result(task_id: int) -> str:
 
 @mcp.tool()
 def cancel_task(task_id: int) -> str:
-    """Noch nicht gestartete Aufgabe abbrechen."""
+    """Einen Agent-Task abbrechen, der noch nicht gestartet ist."""
     conn = _connect()
     try:
         ok = queue.cancel_task(conn, task_id)
