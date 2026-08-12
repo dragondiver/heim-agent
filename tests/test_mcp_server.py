@@ -58,3 +58,29 @@ def test_cancel_nur_wenn_noch_wartend(tools, db):
 
 def test_leere_queue(tools):
     assert "Keine Aufgaben" in tools.list_tasks()
+
+
+def test_claim_liefert_aufgabe_und_setzt_running(tools, db):
+    tid = queue.add_task(db, source="telefon-ki", agent_type="research",
+                         description="Wie weit nach Ulm?")
+    out = tools.claim_task()
+    assert str(tid) in out and "Wie weit nach Ulm?" in out
+    assert queue.get_task(db, tid)["status"] == "running"
+
+
+def test_claim_bei_leerer_queue(tools):
+    assert "nichts" in tools.claim_task().lower()
+
+
+def test_complete_schreibt_ergebnis(tools, db):
+    tid = queue.add_task(db, source="claude", agent_type="research", description="x")
+    tools.claim_task()
+    out = tools.complete_task(task_id=tid, result="93 km. Quelle: example.com")
+    assert "#%d" % tid in out
+    t = queue.get_task(db, tid)
+    assert t["status"] == "done"
+    assert t["result"] == "93 km. Quelle: example.com"
+
+
+def test_complete_bei_unbekannter_id(tools):
+    assert "gibt es nicht" in tools.complete_task(task_id=999999, result="egal")

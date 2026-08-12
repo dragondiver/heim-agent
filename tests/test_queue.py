@@ -46,3 +46,28 @@ def test_list_filters_by_status(db):
     queue.claim_task(db)
     queue.complete_task(db, done, "ok")
     assert len(queue.list_tasks(db, status="done")) == 1
+
+
+def test_haengengebliebene_aufgabe_wird_zurueckgeholt(db):
+    """Wer eine Aufgabe holt und nicht abschliesst, blockiert sie sonst fuer immer.
+
+    Passiert real, wenn ein Chat-Fenster mitten in der Arbeit geschlossen wird.
+    Nach STALE_RUNNING_MINUTES darf sie wieder vergeben werden.
+    """
+    task_id = _add(db)
+    queue.claim_task(db)
+    # kuenstlich altern lassen
+    db.execute(
+        "UPDATE tasks SET started_at = now() - interval '%s minutes' WHERE id = %%s"
+        % (queue.STALE_RUNNING_MINUTES + 5),
+        (task_id,),
+    )
+    db.commit()
+    wieder = queue.claim_task(db)
+    assert wieder is not None and wieder["id"] == task_id
+
+
+def test_frisch_laufende_aufgabe_bleibt_unangetastet(db):
+    _add(db)
+    queue.claim_task(db)
+    assert queue.claim_task(db) is None  # laeuft gerade, nicht neu vergeben

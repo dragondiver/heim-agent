@@ -6,6 +6,12 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+# Eine Aufgabe, die so lange auf 'running' steht, gilt als liegengeblieben und
+# wird neu vergeben. Ohne das blockiert jeder abgebrochene Bearbeiter — etwa
+# ein geschlossenes Chat-Fenster — seine Aufgabe dauerhaft, und niemand merkt
+# es, weil 'running' nach Arbeit aussieht.
+STALE_RUNNING_MINUTES = 30
+
 
 def add_task(
     conn: psycopg.Connection,
@@ -38,14 +44,22 @@ def claim_task(conn: psycopg.Connection) -> dict[str, Any] | None:
             UPDATE tasks SET status = 'running', started_at = now()
             WHERE id = (
                 SELECT id FROM tasks
-                WHERE status = 'queued'
-                  AND (scheduled_for IS NULL OR scheduled_for <= now())
+                WHERE (
+                        status = 'queued'
+                        AND (scheduled_for IS NULL OR scheduled_for <= now())
+                      )
+                   OR (
+                        -- liegengeblieben: hat jemand geholt und nie beendet
+                        status = 'running'
+                        AND started_at < now() - make_interval(mins => %s)
+                      )
                 ORDER BY id
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
             RETURNING *
-            """
+            """,
+            (STALE_RUNNING_MINUTES,),
         ).fetchone()
     conn.commit()
     return row

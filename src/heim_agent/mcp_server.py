@@ -62,6 +62,54 @@ def list_tasks(status: str = "") -> str:
 
 
 @mcp.tool()
+def claim_task() -> str:
+    """Den naechsten faelligen Agent-Task uebernehmen, um ihn selbst zu bearbeiten.
+
+    Setzt ihn auf 'running', damit niemand sonst dieselbe Arbeit macht.
+    Danach recherchieren und das Ergebnis mit complete_task zurueckschreiben —
+    sonst bleibt der Task haengen (er wird erst nach 30 Minuten wieder
+    freigegeben).
+    """
+    conn = _connect()
+    try:
+        t = queue.claim_task(conn)
+    finally:
+        conn.close()
+    if t is None:
+        return "Nichts zu tun — kein faelliger Agent-Task."
+    log.info("claim_task: #%s", t["id"])
+    return json.dumps(
+        {
+            "id": t["id"],
+            "agent_type": t["agent_type"],
+            "description": t["description"],
+            "source": t["source"],
+        },
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+@mcp.tool()
+def complete_task(task_id: int, result: str) -> str:
+    """Das Ergebnis eines Agent-Tasks zurueckschreiben und ihn abschliessen.
+
+    Nenne im Ergebnis die Quellen (URLs). Hat die Recherche nichts ergeben,
+    schreib das ehrlich hin — eine belegte Fehlanzeige ist brauchbar, eine
+    plausible Erfindung nicht.
+    """
+    conn = _connect()
+    try:
+        if queue.get_task(conn, task_id) is None:
+            return f"Aufgabe #{task_id} gibt es nicht."
+        queue.complete_task(conn, task_id, result)
+    finally:
+        conn.close()
+    log.info("complete_task: #%s", task_id)
+    return f"Aufgabe #{task_id} abgeschlossen."
+
+
+@mcp.tool()
 def get_task_result(task_id: int) -> str:
     """Ergebnis und Status eines Agent-Tasks abrufen."""
     conn = _connect()
