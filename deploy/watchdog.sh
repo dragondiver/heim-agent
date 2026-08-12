@@ -2,6 +2,15 @@
 # Meldet, wenn der Worker seit ueber 10 Minuten keinen Heartbeat geschrieben
 # hat. Der Worker selbst kann das nicht melden — wenn er haengt, schweigt er.
 set -euo pipefail
+
+# Solange Cowork die Warteschlange abarbeitet, ist der Worker bewusst aus.
+# Ohne diese Pruefung meldet der Watchdog alle zehn Minuten einen Ausfall,
+# den es nicht gibt — und ein Alarm, der immer schrillt, wird ignoriert,
+# wenn er einmal recht hat.
+if ! systemctl is-enabled --quiet heim-worker; then
+    exit 0
+fi
+
 cd /home/florian/heim-agent
 set -a; source .env; set +a
 

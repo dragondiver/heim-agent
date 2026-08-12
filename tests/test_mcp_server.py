@@ -102,3 +102,15 @@ def test_list_zeigt_faelligkeit(tools, db):
     queue.add_task(db, source="worker", agent_type="research", description="Montags",
                    scheduled_for=datetime(2026, 8, 17, 5, 0, tzinfo=timezone.utc))
     assert "faellig 2026-08-17 05:00" in tools.list_tasks()
+
+
+def test_add_task_mit_termin(tools, db):
+    tools.add_task(description="Wochenrueckblick", scheduled_for="2026-08-17T05:00:00+00:00")
+    assert queue.claim_task(db) is None  # noch nicht faellig
+    assert "faellig 2026-08-17 05:00" in tools.list_tasks()
+
+
+def test_add_task_mit_kaputtem_termin_legt_nichts_an(tools, db):
+    out = tools.add_task(description="egal", scheduled_for="naechsten Montag")
+    assert "kein gueltiger" in out
+    assert queue.list_tasks(db) == []

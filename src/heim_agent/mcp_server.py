@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+from datetime import datetime
 
 import psycopg
 from dotenv import load_dotenv
@@ -24,18 +25,36 @@ def _connect() -> psycopg.Connection:
 
 
 @mcp.tool()
-def add_task(description: str, agent_type: str = "research") -> str:
+def add_task(
+    description: str, agent_type: str = "research", scheduled_for: str = ""
+) -> str:
     """Einen Agent-Task anlegen — eine Aufgabe, die der Heim-Agent spaeter
     unbeaufsichtigt recherchiert und beantwortet (Fahrzeiten, Preise,
     Oeffnungszeiten, wiederkehrende Zusammenfassungen).
 
     agent_type: research | reminder | booking | other.
+
+    scheduled_for: ISO-Zeitpunkt (z.B. "2026-08-17T05:00:00+02:00"), ab dem
+    die Aufgabe faellig ist; leer heisst sofort. Damit legst du auch die
+    naechste Wiederholung einer wiederkehrenden Aufgabe an — ohne das endet
+    eine Wochenaufgabe nach ihrem ersten Durchlauf.
     """
     log.info("add_task: %s", description[:80])
+    try:
+        termin = datetime.fromisoformat(scheduled_for) if scheduled_for else None
+    except ValueError:
+        return (
+            f"'{scheduled_for}' ist kein gueltiger ISO-Zeitpunkt — "
+            "nichts angelegt. Beispiel: 2026-08-17T05:00:00+02:00"
+        )
     conn = _connect()
     try:
         task_id = queue.add_task(
-            conn, source="claude", agent_type=agent_type, description=description
+            conn,
+            source="claude",
+            agent_type=agent_type,
+            description=description,
+            scheduled_for=termin,
         )
     finally:
         conn.close()
@@ -70,7 +89,7 @@ def claim_task() -> str:
 
     Setzt ihn auf 'running', damit niemand sonst dieselbe Arbeit macht.
     Danach recherchieren und das Ergebnis mit complete_task zurueckschreiben —
-    sonst bleibt der Task haengen (er wird erst nach 30 Minuten wieder
+    sonst bleibt der Task haengen (er wird erst nach 10 Minuten wieder
     freigegeben).
     """
     conn = _connect()

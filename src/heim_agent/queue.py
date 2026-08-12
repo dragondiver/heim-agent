@@ -10,7 +10,12 @@ from psycopg.rows import dict_row
 # wird neu vergeben. Ohne das blockiert jeder abgebrochene Bearbeiter — etwa
 # ein geschlossenes Chat-Fenster — seine Aufgabe dauerhaft, und niemand merkt
 # es, weil 'running' nach Arbeit aussieht.
-STALE_RUNNING_MINUTES = 30
+#
+# Der Wert richtet sich nach dem Takt des Bearbeiters: Cowork laeuft alle fuenf
+# Minuten, also darf eine abgerissene Sitzung nicht laenger blockieren, als ein
+# paar Laeufe brauchen. Zu kurz waere aber schlimmer — dann holt sich ein
+# zweiter Lauf eine Aufgabe, an der noch jemand arbeitet.
+STALE_RUNNING_MINUTES = 10
 
 
 def add_task(
