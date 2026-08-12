@@ -3,11 +3,23 @@ from unittest.mock import MagicMock, patch
 
 from heim_agent import queue
 from heim_agent.processor import ProcessResult
-from heim_agent.worker import run_once
+from heim_agent.worker import FALLBACK_AFTER_MINUTES, run_once
 
 
-def _task(db, desc="Fahrzeit?"):
-    return queue.add_task(db, source="test", agent_type="research", description=desc)
+def _task(db, desc="Fahrzeit?", **kw):
+    """Eine Aufgabe, die lange genug liegt, dass der Worker einspringt.
+
+    Der Worker ist nur noch der Notnagel: frische Aufgaben gehoeren Cowork,
+    er ruehrt sie erst nach FALLBACK_AFTER_MINUTES an.
+    """
+    task_id = queue.add_task(db, source="test", agent_type="research",
+                             description=desc, **kw)
+    db.execute(
+        "UPDATE tasks SET created_at = now() - make_interval(mins => %s) WHERE id = %s",
+        (FALLBACK_AFTER_MINUTES + 5, task_id),
+    )
+    db.commit()
+    return task_id
 
 
 def _spend(db) -> float:
@@ -27,7 +39,6 @@ def test_erfolg_setzt_done_und_bucht_kosten(db):
     assert t["status"] == "done"
     assert t["result"] == "25 Minuten"
     assert _spend(db) > 0
-    notify.assert_called_once()
 
 
 def test_fehler_setzt_failed_und_benachrichtigt(db):
@@ -38,7 +49,7 @@ def test_fehler_setzt_failed_und_benachrichtigt(db):
     t = queue.get_task(db, tid)
     assert t["status"] == "failed"
     assert "API kaputt" in t["error"]
-    assert "fehlgeschlagen" in notify.call_args[0][0]
+    assert any("fehlgeschlagen" in c[0][0] for c in notify.call_args_list)
 
 
 def test_budget_erreicht_stoppt_laut(db):
@@ -97,3 +108,35 @@ def test_benachrichtigung_bei_erfolg_traegt_ergebnis(db):
     assert "erledigt" in betreff
     assert "93 km" in text
     assert "Wie weit nach Ulm?" in text
+
+
+def test_frische_aufgabe_bleibt_bei_cowork(db):
+    """Der teure Weg darf Cowork nicht die Arbeit wegschnappen."""
+    queue.add_task(db, source="test", agent_type="research", description="ganz neu")
+    notify = MagicMock()
+    assert run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify) is False
+    notify.assert_not_called()
+
+
+def test_einspringen_wird_gemeldet(db):
+    """Wenn der Worker ran muss, stimmt etwas mit Cowork nicht."""
+    _task(db)
+    notify = MagicMock()
+    with patch(
+        "heim_agent.worker.process_task",
+        return_value=ProcessResult("ok", 0.001, None),
+    ):
+        run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify)
+    assert "liegen lassen" in notify.call_args_list[0][0][0]
+
+
+def test_mit_zustellwunsch_keine_doppelte_mail(db):
+    """deliver.py verschickt das Ergebnis — der Worker darf nicht auch noch."""
+    _task(db, deliver_via="email")
+    notify = MagicMock()
+    with patch(
+        "heim_agent.worker.process_task",
+        return_value=ProcessResult("ok", 0.001, None),
+    ):
+        run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify)
+    assert not any("erledigt" in c[0][0] for c in notify.call_args_list)

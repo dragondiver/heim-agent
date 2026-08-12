@@ -42,7 +42,16 @@ def add_task(
     return row[0]
 
 
-def claim_task(conn: psycopg.Connection) -> dict[str, Any] | None:
+def claim_task(
+    conn: psycopg.Connection, *, min_age_minutes: int = 0
+) -> dict[str, Any] | None:
+    """Die naechste faellige Aufgabe uebernehmen.
+
+    min_age_minutes ist die Karenz fuer den Worker: er springt nur ein, wenn
+    eine Aufgabe so lange liegengeblieben ist, dass Cowork sie offenbar nicht
+    geholt hat. Ohne die Karenz wuerden beide um dieselbe Arbeit rennen — und
+    der Worker kostet Geld, Cowork nicht.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
             """
@@ -52,6 +61,8 @@ def claim_task(conn: psycopg.Connection) -> dict[str, Any] | None:
                 WHERE (
                         status = 'queued'
                         AND (scheduled_for IS NULL OR scheduled_for <= now())
+                        AND coalesce(scheduled_for, created_at)
+                            <= now() - make_interval(mins => %s)
                       )
                    OR (
                         -- liegengeblieben: hat jemand geholt und nie beendet
@@ -64,7 +75,7 @@ def claim_task(conn: psycopg.Connection) -> dict[str, Any] | None:
             )
             RETURNING *
             """,
-            (STALE_RUNNING_MINUTES,),
+            (min_age_minutes, STALE_RUNNING_MINUTES),
         ).fetchone()
     conn.commit()
     return row

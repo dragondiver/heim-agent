@@ -31,3 +31,11 @@ CREATE TABLE IF NOT EXISTS heartbeat (
 
 GRANT ALL ON ALL TABLES IN SCHEMA public TO agent;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO agent;
+
+-- Zustellung (ab 2026-08-12): der Worker verschickt Ergebnisse, statt sie
+-- selbst zu erarbeiten. delivered_at haelt fest, was raus ist; ohne das
+-- kaeme dieselbe Antwort bei jedem Durchlauf erneut an.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS delivery_attempts INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_tasks_deliver ON tasks(id)
+  WHERE status = 'done' AND deliver_via IS NOT NULL AND delivered_at IS NULL;

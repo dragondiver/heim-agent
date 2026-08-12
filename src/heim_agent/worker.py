@@ -1,4 +1,12 @@
-"""Der einzige API-Kostenpunkt: pollt die Queue, arbeitet mit Haiku ab.
+"""Zusteller und Notnagel.
+
+Seit Cowork die Warteschlange abarbeitet, hat der Worker zwei Aufgaben:
+
+1. Fertige Ergebnisse zustellen — per Mail oder als Rueckruf ueber telefon-ki.
+   Das ist der Normalfall und kostet nichts.
+2. Einspringen, wenn eine Aufgabe laenger als FALLBACK_AFTER_MINUTES
+   liegenbleibt. Dann ist Cowork offenbar ausgefallen, und die API-Kosten
+   sind der Preis dafuer, dass trotzdem etwas passiert.
 
 Konstruktionsprinzip: Kein Fehlerpfad endet still. Jeder Fehlschlag steht in
 der Datenbank UND wird benachrichtigt. Das Budget ist ein harter Deckel, kein
@@ -13,12 +21,15 @@ import anthropic
 import psycopg
 from dotenv import load_dotenv
 
-from heim_agent import notify, queue
+from heim_agent import deliver, notify, queue
 from heim_agent.processor import process_task
 
 log = logging.getLogger("worker")
 
 POLL_SECONDS = 60
+# Cowork laeuft alle fuenf Minuten. Was nach einer halben Stunde immer noch
+# wartet, hat dort niemand angefasst — erst dann lohnt der teure Weg.
+FALLBACK_AFTER_MINUTES = 30
 Notifier = Callable[[str, str], None]
 
 
@@ -57,9 +68,10 @@ def run_once(
     budget_usd: float,
     notify: Notifier,
 ) -> bool:
-    """Eine faellige Aufgabe verarbeiten.
+    """Eine liegengebliebene Aufgabe selbst verarbeiten — der Notnagel.
 
-    Rueckgabe False heisst: nichts getan (Queue leer oder Budget erschoepft).
+    Rueckgabe False heisst: nichts getan (nichts liegengeblieben oder Budget
+    erschoepft).
     """
     if _month_spend(conn) >= budget_usd:
         # Nur meckern, wenn tatsaechlich Arbeit liegenbleibt — sonst kaeme
@@ -73,11 +85,21 @@ def run_once(
             )
         return False
 
-    task = queue.claim_task(conn)
+    task = queue.claim_task(conn, min_age_minutes=FALLBACK_AFTER_MINUTES)
     if task is None:
         return False
 
-    log.info("Aufgabe #%s: %s", task["id"], task["description"][:80])
+    log.warning(
+        "Springe ein: #%s lag laenger als %d Minuten — %s",
+        task["id"], FALLBACK_AFTER_MINUTES, task["description"][:80],
+    )
+    notify(
+        f"Cowork hat Aufgabe #{task['id']} liegen lassen",
+        f"{task['description']}\n\n"
+        f"Nach {FALLBACK_AFTER_MINUTES} Minuten unbearbeitet — der Worker "
+        "erledigt sie jetzt ueber die API. Pruefen, ob der geplante "
+        "Cowork-Lauf noch laeuft.",
+    )
     try:
         out = process_task(client, task, model=model)
     except Exception as e:  # noqa: BLE001 — jeder Fehler wird laut, keiner still
@@ -104,10 +126,14 @@ def run_once(
         )
         log.info("Wiederkehrend: Folgeaufgabe #%s fuer %s", folge, out.next_run)
 
-    notify(
-        f"Aufgabe #{task['id']} erledigt",
-        f"{task['description']}\n\nErgebnis:\n{out.result}",
-    )
+    if not task.get("deliver_via"):
+        # Mit Zustellwunsch uebernimmt deliver.py den Versand. Ohne einen
+        # solchen Wunsch laege das Ergebnis nur in der Datenbank — und
+        # gelesen wird die gerade nicht, sonst waere Cowork drangewesen.
+        notify(
+            f"Aufgabe #{task['id']} erledigt",
+            f"{task['description']}\n\nErgebnis:\n{out.result}",
+        )
     return True
 
 
@@ -120,13 +146,20 @@ def main() -> None:
     budget = float(os.environ.get("WORKER_MONTHLY_BUDGET_USD", "9.0"))
     url = os.environ["TASKS_DATABASE_URL"]
     client = anthropic.Anthropic()
-    log.info("Worker startet: model=%s budget=%.2f$ poll=%ds", model, budget, POLL_SECONDS)
+    log.info(
+        "Worker startet: zustellen alle %ds, Notnagel nach %d min (model=%s, budget=%.2f$)",
+        POLL_SECONDS, FALLBACK_AFTER_MINUTES, model, budget,
+    )
 
     while True:
         try:
             with psycopg.connect(url, connect_timeout=10) as conn:
                 _heartbeat(conn)
-                # Solange etwas zu tun ist, ohne Pause weiterarbeiten.
+                # Zuerst zustellen — das ist der Normalfall und kostet nichts.
+                raus = deliver.deliver_pending(conn)
+                if raus:
+                    log.info("%d Ergebnis(se) zugestellt", raus)
+                # Dann einspringen, falls etwas liegengeblieben ist.
                 while run_once(
                     conn, client, model=model, budget_usd=budget, notify=notify.send
                 ):
