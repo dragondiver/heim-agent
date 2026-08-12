@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -84,3 +85,20 @@ def test_complete_schreibt_ergebnis(tools, db):
 
 def test_complete_bei_unbekannter_id(tools):
     assert "gibt es nicht" in tools.complete_task(task_id=999999, result="egal")
+
+
+def test_complete_ohne_claim_prallt_ab(tools, db):
+    """Eine ID aus list_tasks darf nicht reichen, um abzuhaken."""
+    tid = queue.add_task(db, source="worker", agent_type="research",
+                         description="Wochenrueckblick",
+                         scheduled_for=datetime.now(timezone.utc) + timedelta(days=5))
+    out = tools.complete_task(task_id=tid, result="schon mal erledigt")
+    assert "nicht abgeschlossen" in out
+    t = queue.get_task(db, tid)
+    assert t["status"] == "queued" and t["result"] is None
+
+
+def test_list_zeigt_faelligkeit(tools, db):
+    queue.add_task(db, source="worker", agent_type="research", description="Montags",
+                   scheduled_for=datetime(2026, 8, 17, 5, 0, tzinfo=timezone.utc))
+    assert "faellig 2026-08-17 05:00" in tools.list_tasks()

@@ -65,12 +65,20 @@ def claim_task(conn: psycopg.Connection) -> dict[str, Any] | None:
     return row
 
 
-def complete_task(conn: psycopg.Connection, task_id: int, result: str) -> None:
-    conn.execute(
-        "UPDATE tasks SET status='done', result=%s, finished_at=now() WHERE id=%s",
+def complete_task(conn: psycopg.Connection, task_id: int, result: str) -> bool:
+    """Nur eine uebernommene Aufgabe darf abgeschlossen werden.
+
+    Ohne die Status-Bedingung liesse sich jede Aufgabe abhaken — auch eine,
+    die noch gar nicht faellig ist. Eine terminierte Wiederholung waere damit
+    still verloren: als 'done' markiert, ohne je gelaufen zu sein.
+    """
+    cur = conn.execute(
+        "UPDATE tasks SET status='done', result=%s, finished_at=now() "
+        "WHERE id=%s AND status='running'",
         (result, task_id),
     )
     conn.commit()
+    return cur.rowcount == 1
 
 
 def fail_task(conn: psycopg.Connection, task_id: int, error: str) -> None:

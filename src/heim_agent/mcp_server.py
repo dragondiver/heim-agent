@@ -57,6 +57,9 @@ def list_tasks(status: str = "") -> str:
         return "Keine Aufgaben gefunden."
     return "\n".join(
         f"#{r['id']} [{r['status']}] ({r['source']}) {r['description'][:100]}"
+        # Ohne den Termin sieht eine terminierte Wiederholung aus wie
+        # offene Arbeit — und wird zu frueh erledigt.
+        + (f" — faellig {r['scheduled_for']:%Y-%m-%d %H:%M}" if r["scheduled_for"] else "")
         for r in rows
     )
 
@@ -94,15 +97,23 @@ def claim_task() -> str:
 def complete_task(task_id: int, result: str) -> str:
     """Das Ergebnis eines Agent-Tasks zurueckschreiben und ihn abschliessen.
 
-    Nenne im Ergebnis die Quellen (URLs). Hat die Recherche nichts ergeben,
-    schreib das ehrlich hin — eine belegte Fehlanzeige ist brauchbar, eine
-    plausible Erfindung nicht.
+    Nur moeglich fuer eine Aufgabe, die du zuvor mit claim_task uebernommen
+    hast — eine ID aus list_tasks reicht nicht. Nenne im Ergebnis die Quellen
+    (URLs). Hat die Recherche nichts ergeben, schreib das ehrlich hin — eine
+    belegte Fehlanzeige ist brauchbar, eine plausible Erfindung nicht.
     """
     conn = _connect()
     try:
-        if queue.get_task(conn, task_id) is None:
+        t = queue.get_task(conn, task_id)
+        if t is None:
             return f"Aufgabe #{task_id} gibt es nicht."
-        queue.complete_task(conn, task_id, result)
+        if not queue.complete_task(conn, task_id, result):
+            return (
+                f"Aufgabe #{task_id} steht auf '{t['status']}', nicht auf "
+                "'running' — nicht abgeschlossen. Nimm sie erst mit "
+                "claim_task an; terminierte Aufgaben gibt claim_task erst "
+                "heraus, wenn sie faellig sind."
+            )
     finally:
         conn.close()
     log.info("complete_task: #%s", task_id)
