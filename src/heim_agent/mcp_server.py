@@ -6,6 +6,7 @@ import os
 import psycopg
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 
 from heim_agent import queue
 
@@ -93,13 +94,29 @@ def cancel_task(task_id: int) -> str:
 def main() -> None:
     secret = os.environ["MCP_SECRET"]
     port = int(os.environ.get("MCP_PORT", "8765"))
-    log.info("home-mcp lauscht auf 127.0.0.1:%s/%s…/mcp", port, secret[:4])
+    # Der Funnel reicht den oeffentlichen Hostnamen im Host-Header durch.
+    # Ohne ihn in allowed_hosts weist der DNS-Rebinding-Schutz jede Anfrage
+    # von aussen mit 421 ab — lokal per 127.0.0.1 faellt das nicht auf.
+    public_host = os.environ.get("MCP_PUBLIC_HOST", "")
+    erlaubt = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
+    if public_host:
+        erlaubt += [public_host, f"{public_host}:*"]
+    sicherheit = TransportSecuritySettings(
+        allowed_hosts=erlaubt,
+        allowed_origins=[f"https://{public_host}"] if public_host else [],
+    )
+
+    log.info(
+        "home-mcp lauscht auf 127.0.0.1:%s/%s…/mcp (oeffentlich: %s)",
+        port, secret[:4], public_host or "nur lokal",
+    )
     mcp.run(
         transport="streamable-http",
         host="127.0.0.1",
         port=port,
         # Der geheime Pfad IST die Zugangskontrolle: ohne ihn 404.
         streamable_http_path=f"/{secret}/mcp",
+        transport_security=sicherheit,
     )
 
 
