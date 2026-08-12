@@ -52,10 +52,8 @@ Der Pi hört auf, ein Agent sein zu wollen, und wird Infrastruktur:
 - **Claude Agent SDK / Claude Code headless als Dauer-Agent.** SDK = reine
   API-Kosten für jede Interaktion; headless auf dem Pro-Plan frisst das mit
   der täglichen Arbeit geteilte Kontingent und ist dafür nicht gedacht.
-- **Managed Agents (self-hosted Sandbox).** Persistente Memory Stores —
-  genau das gewünschte dauerhafte Gedächtnis — werden mit self-hosted
-  Sandboxes nicht unterstützt; Gedächtnis und Heimnetz-Zugriff schließen
-  sich auf diesem Weg derzeit aus. Zudem durchgehend Beta.
+- **Managed Agents.** Ausführlich unten unter „Warum nicht Managed Agents"
+  — das tragende Argument sind die Kosten, nicht die Technik.
 - **Hermes ausbauen / Multi-Provider (Kimi, GLM …).** Billigere Modelle
   wären für die Grundlast eine Größenordnung günstiger, aber: Hausdaten an
   Drittanbieter waren nicht gewollt, und Florians Entscheidung war
@@ -66,6 +64,76 @@ Der Pi hört auf, ein Agent sein zu wollen, und wird Infrastruktur:
   SQLite über Netz mit mehreren Schreibern ist unzuverlässig; die Queue
   ist ein lebender Briefkasten (telefon-ki und künftige Dienste tragen
   jederzeit ein), kein Archiv.
+
+## Warum nicht Managed Agents
+
+Nachgetragen am 2026-08-12 auf Nachfrage. Die Entscheidung fiel in drei
+Schritten, und der ausschlaggebende Grund hat sich unterwegs verschoben —
+in der ursprünglichen Fassung stand nur der erste.
+
+### 1. Der technische Grund (galt für „Agent auf dem Pi")
+
+Solange die Idee ein Agent auf dem Pi war, hätte es die **self-hosted
+Sandbox** gebraucht (`config: {type: "self_hosted"}`): Anthropic führt die
+Schleife, die Werkzeuge laufen auf dem Pi, kein offener Port.
+
+In dieser Betriebsart werden **Memory Stores nicht unterstützt**, ebenso
+wenig tresorbasierte `environment_variable`-Zugangsdaten. Persistentes
+Gedächtnis über Sitzungen hinweg gibt es nur in der Cloud-Sandbox — und die
+erreicht das Heimnetz nicht. Die Wahl wäre also gewesen: **Gedächtnis oder
+Zugriff aufs Haus.** Genau das Gedächtnis war der Ausgangswunsch.
+
+### 2. Der tragende Grund (Kosten)
+
+Wurde erst klar, als Pro-Plan und die Grenze „unter 10 €/Monat" auf dem
+Tisch lagen. **Managed Agents läuft vollständig über die API** — jede
+Sitzung, jeder Gesprächszug wird abgerechnet, dazu Sandbox-Laufzeit mit
+0,08 $/Stunde.
+
+Der gewählte Aufbau trennt die beiden Kostenarten:
+
+| | Managed Agents | Dieser Aufbau |
+|---|---|---|
+| Chat, Fragen, Werkzeugnutzung | API, pro Token | Pro-Abo, 0 € |
+| Unbeaufsichtigte Aufgaben | API | API, ~2,4 Cent/Aufgabe (gemessen) |
+
+Bei ernsthafter täglicher Nutzung kommt der Chat-Anteil schnell auf eine
+Million Token und mehr im Monat; über die API sind das je nach Modell
+10–40 €. Über claude.ai, Mac-App und iPhone kostet dasselbe nichts extra.
+Bei 10 € Budget ist das der Unterschied zwischen geht und geht nicht.
+
+### 3. Die fehlende Oberfläche
+
+Der Wunsch war „eine zentrale Stelle, an die ich meine Anfragen richten
+kann". Managed Agents liefert **keine** Oberfläche — man baut sich einen
+Client oder spricht über die API. Der Pro-Plan liefert vier fertige,
+gepflegte Oberflächen mit gemeinsamem Verlauf.
+
+### Was dadurch aufgegeben wurde
+
+Kein kleiner Posten, deshalb ausdrücklich benannt:
+
+- **Scheduled Deployments** — Cron mit Ausführungsprotokoll je Lauf.
+  Ersatz hier: `scheduled_for` in der Queue plus ein Worker, der
+  Folgeaufgaben selbst anlegt.
+- **Versionierte Agenten-Konfiguration** mit Rollback. Gibt es hier nicht.
+- **Webhooks** statt des selbstgebauten Watchdog-Timers.
+- **Weniger Code.** Die vier Module hier sind zusammen rund 400 Zeilen,
+  die jemand pflegen muss.
+
+Bei einem Budget von 50 € statt 10 € wäre die Rechnung womöglich anders
+ausgegangen.
+
+### Die Tür bleibt offen
+
+Der MCP-Server ist nicht Claude-spezifisch, er spricht Standard-MCP. Ein
+späterer Managed Agent für autonome Nachtarbeit könnte denselben Server als
+Werkzeugquelle nutzen — nichts müsste weggeworfen, nur etwas danebengestellt
+werden.
+
+**Wann die Entscheidung neu zu prüfen ist:** wenn die wiederkehrenden
+Aufträge zahlreich und komplex werden. Dann wird der selbstgebaute
+Terminplan zur Last, und Scheduled Deployments wären ihr Geld wert.
 
 ## Komponente 1: Task-Queue (Railway-Postgres)
 
