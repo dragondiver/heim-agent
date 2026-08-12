@@ -1,11 +1,36 @@
-# Offene Punkte — Stand 2026-08-12
+# Offene Punkte — Stand 2026-08-12 (abends aktualisiert)
+
+## Erledigt seit der ersten Fassung
+
+- **E1** beantwortet: Cowork laeuft alle fuenf Minuten und ist der Taktgeber.
+  Der Worker springt nur ein, was laenger als 30 Minuten liegenbleibt.
+- **E3** beantwortet: Zustellung per Mail und per Rueckruf ueber telefon-ki.
+- **C1** und **C2** gebaut (`deliver.py`, Watchdog-Pruefung).
+- Wiederholungen: `add_task` nimmt jetzt einen Termin entgegen, Cowork kann
+  die naechste Ausfuehrung selbst anlegen.
 
 Priorisiert. Entscheidungen (E) blockieren teilweise Code-Aufgaben (C);
 die Abhängigkeit steht jeweils dabei.
 
-## P0 — blockiert oder macht gerade Schaden
+## P0 — blockiert
 
-### E1. Wer bearbeitet terminierte Aufgaben?
+### C5. Rueckruf-Endpunkt in telefon-ai
+
+`deliver.py` schickt einen POST auf `CALLBACK_URL`:
+
+    {"task_id": 12, "agent_type": "research",
+     "description": "...", "result": "..."}
+
+optional mit `X-Agent-Token`. Antwort 2xx heisst angenommen. telefon-ki hat
+noch keinen HTTP-Zuhoerer — bis der existiert, faellt jeder Rueckruf nach
+drei Versuchen auf Mail zurueck.
+
+### E2. SMTP-Zugangsdaten — jetzt der Engpass
+
+Ohne sie stellt der Worker gar nichts zu, weder Mail noch Rueckruf-Fallback.
+Erst eintragen, dann `heim-worker` wieder aktivieren.
+
+### E1 (erledigt, zur Nachlese). Wer bearbeitet terminierte Aufgaben?
 
 Der Worker war das Einzige, was `scheduled_for` beachtet hat. Er ist aus,
 seit Cowork übernimmt. Cowork lässt sich nicht von außen anstoßen — eine
