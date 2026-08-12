@@ -14,6 +14,10 @@ HAIKU_IN_USD = 1.00    # $/Mio. Input-Token  (claude-haiku-4-5)
 HAIKU_OUT_USD = 5.00   # $/Mio. Output-Token
 SEARCH_USD = 0.01      # $ pro Web-Suche ($10/1000)
 
+# Obergrenze fuer pause_turn-Fortsetzungen, damit ein Modell, das nie fertig
+# wird, keine Endlosschleife (und keine unbegrenzten Kosten) ausloest.
+MAX_CONTINUATIONS = 5
+
 # Die Quellenpflicht ist kein Schmuck: Bei der Gespraechsanalyse vom
 # 2026-08-12 hat das Telefon Fahrzeiten frei erfunden, die zufaellig
 # plausibel klangen. Ein Ergebnis ohne Quelle ist von einer Erfindung nicht
@@ -52,40 +56,89 @@ class ProcessResult:
     next_run: datetime | None
 
 
+def _parse_json(text: str) -> Any:
+    """Das JSON-Objekt aus einem Textblock, oder None."""
+    zaun = _ZAUN.match(text)
+    try:
+        return json.loads(zaun.group(1) if zaun else text)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+
+
+def _pick_answer(texts: list[str]) -> str:
+    """Aus allen Textbloecken den mit der eigentlichen Antwort waehlen.
+
+    Bei serverseitiger Web-Suche steht vorne eine Ankuendigung ("Ich
+    recherchiere ...") und erst hinter den Suchbloecken das Ergebnis. Der
+    erste Textblock ist also fast immer der falsche — real beobachtet an den
+    Aufgaben #10 und #11. Deshalb von hinten: der letzte Block, der sich als
+    JSON lesen laesst; sonst schlicht der letzte.
+    """
+    for text in reversed(texts):
+        if _parse_json(text) is not None:
+            return text
+    return texts[-1] if texts else ""
+
+
 def process_task(
     client: anthropic.Anthropic, task: dict[str, Any], model: str
 ) -> ProcessResult:
-    resp = client.messages.create(
-        model=model,
-        max_tokens=2048,
-        system=SYSTEM,
-        # Haiku 4.5 unterstuetzt die _20260209-Variante mit dynamischer
-        # Filterung nicht — hier ist die Basisvariante richtig.
-        tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
-        messages=[
-            {
-                "role": "user",
-                "content": f"Aufgabe ({task['agent_type']}): {task['description']}",
-            }
-        ],
-    )
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "user",
+            "content": f"Aufgabe ({task['agent_type']}): {task['description']}",
+        }
+    ]
 
-    text = next((b.text for b in resp.content if b.type == "text"), "")
+    texts: list[str] = []
+    in_tokens = out_tokens = searches = 0
 
-    searches = 0
-    stu = getattr(resp.usage, "server_tool_use", None)
-    if stu is not None:
-        searches = getattr(stu, "web_search_requests", 0) or 0
+    # Erreicht die serverseitige Suchschleife ihr Iterationslimit, endet die
+    # Antwort mit stop_reason "pause_turn" und muss fortgesetzt werden: bisherige
+    # Assistant-Antwort anhaengen und erneut anfragen. Ohne das bleibt als
+    # Ergebnis nur die Ankuendigung stehen.
+    for _ in range(MAX_CONTINUATIONS + 1):
+        resp = client.messages.create(
+            model=model,
+            max_tokens=2048,
+            system=SYSTEM,
+            # Haiku 4.5 unterstuetzt die _20260209-Variante mit dynamischer
+            # Filterung nicht — hier ist die Basisvariante richtig.
+            tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
+            messages=messages,
+        )
+
+        texts.extend(b.text for b in resp.content if b.type == "text")
+
+        # Kosten jedes Durchgangs zaehlen, nicht nur die des letzten.
+        in_tokens += resp.usage.input_tokens
+        out_tokens += resp.usage.output_tokens
+        stu = getattr(resp.usage, "server_tool_use", None)
+        if stu is not None:
+            searches += getattr(stu, "web_search_requests", 0) or 0
+
+        if getattr(resp, "stop_reason", None) != "pause_turn":
+            break
+
+        messages = [*messages, {"role": "assistant", "content": resp.content}]
+    else:
+        log.warning(
+            "Aufgabe #%s: nach %s Fortsetzungen immer noch pausiert — abgebrochen",
+            task.get("id"),
+            MAX_CONTINUATIONS,
+        )
+
+    text = _pick_answer(texts)
+
     cost = (
-        resp.usage.input_tokens / 1e6 * HAIKU_IN_USD
-        + resp.usage.output_tokens / 1e6 * HAIKU_OUT_USD
+        in_tokens / 1e6 * HAIKU_IN_USD
+        + out_tokens / 1e6 * HAIKU_OUT_USD
         + searches * SEARCH_USD
     )
 
     answer, next_run = text, None
-    zaun = _ZAUN.match(text)
     try:
-        data = json.loads(zaun.group(1) if zaun else text)
+        data = _parse_json(text)
         answer = data["answer"]
         if data.get("recurring") and data.get("next_run"):
             next_run = datetime.fromisoformat(data["next_run"])
