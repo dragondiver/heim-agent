@@ -1,0 +1,7 @@
+[Unit]
+Description=Heim-Agent Watchdog (einmaliger Check)
+
+[Service]
+Type=oneshot
+User=florian
+ExecStart=/bin/bash /home/florian/heim-agent/deploy/watchdog.sh

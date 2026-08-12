@@ -1,0 +1,9 @@
+[Unit]
+Description=Heim-Agent Watchdog alle 10 Minuten
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Heim-Agent Worker (Queue-Abarbeitung)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=florian
+WorkingDirectory=/home/florian/heim-agent
+EnvironmentFile=/home/florian/heim-agent/.env
+ExecStart=/home/florian/heim-agent/.venv/bin/python -m heim_agent.worker
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=home-mcp (Heim-Agent MCP-Server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=florian
+WorkingDirectory=/home/florian/heim-agent
+EnvironmentFile=/home/florian/heim-agent/.env
+ExecStart=/home/florian/heim-agent/.venv/bin/python -m heim_agent.mcp_server
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
