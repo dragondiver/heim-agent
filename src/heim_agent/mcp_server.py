@@ -1,0 +1,107 @@
+"""home-mcp — die Hände für claude.ai. Nur Queue-Werkzeuge, kein Shell, kein FS."""
+import json
+import logging
+import os
+
+import psycopg
+from dotenv import load_dotenv
+from mcp.server.mcpserver import MCPServer
+
+from heim_agent import queue
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("home-mcp")
+
+# MCP-SDK 2.0: MCPServer ersetzt das frühere FastMCP; Host/Port/Pfad werden
+# nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
+mcp = MCPServer("heim-agent")
+
+
+def _connect() -> psycopg.Connection:
+    return psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
+
+
+@mcp.tool()
+def add_task(description: str, agent_type: str = "research") -> str:
+    """Neue Aufgabe in die Heim-Queue legen. agent_type: research|reminder|booking|other."""
+    log.info("add_task: %s", description[:80])
+    conn = _connect()
+    try:
+        task_id = queue.add_task(
+            conn, source="claude", agent_type=agent_type, description=description
+        )
+    finally:
+        conn.close()
+    return f"Aufgabe #{task_id} angelegt."
+
+
+@mcp.tool()
+def list_tasks(status: str = "") -> str:
+    """Aufgaben auflisten. status leer = alle; sonst queued|running|done|failed|cancelled."""
+    conn = _connect()
+    try:
+        rows = queue.list_tasks(conn, status=status or None)
+    finally:
+        conn.close()
+    if not rows:
+        return "Keine Aufgaben gefunden."
+    return "\n".join(
+        f"#{r['id']} [{r['status']}] ({r['source']}) {r['description'][:100]}"
+        for r in rows
+    )
+
+
+@mcp.tool()
+def get_task_result(task_id: int) -> str:
+    """Ergebnis und Status einer Aufgabe abrufen."""
+    conn = _connect()
+    try:
+        t = queue.get_task(conn, task_id)
+    finally:
+        conn.close()
+    if t is None:
+        return f"Aufgabe #{task_id} gibt es nicht."
+    return json.dumps(
+        {
+            "id": t["id"],
+            "status": t["status"],
+            "description": t["description"],
+            "result": t["result"],
+            "error": t["error"],
+        },
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+@mcp.tool()
+def cancel_task(task_id: int) -> str:
+    """Noch nicht gestartete Aufgabe abbrechen."""
+    conn = _connect()
+    try:
+        ok = queue.cancel_task(conn, task_id)
+    finally:
+        conn.close()
+    return (
+        f"Aufgabe #{task_id} abgebrochen."
+        if ok
+        else f"Aufgabe #{task_id} läuft schon oder ist fertig — nicht abgebrochen."
+    )
+
+
+def main() -> None:
+    secret = os.environ["MCP_SECRET"]
+    port = int(os.environ.get("MCP_PORT", "8765"))
+    log.info("home-mcp lauscht auf 127.0.0.1:%s/%s…/mcp", port, secret[:4])
+    mcp.run(
+        transport="streamable-http",
+        host="127.0.0.1",
+        port=port,
+        # Der geheime Pfad IST die Zugangskontrolle: ohne ihn 404.
+        streamable_http_path=f"/{secret}/mcp",
+    )
+
+
+if __name__ == "__main__":
+    main()
