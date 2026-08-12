@@ -614,8 +614,13 @@ git add -A && git commit -m "feat(tasks): Delegationen wandern nach Railway, lok
 
 - [ ] **Step 7: Auf telefon-ki ausrollen + Altbestand migrieren**
 
+> ⚠️ **telefon-ki nutzt uv, nicht pip** — und `uv sync` OHNE `--extra pi`
+> deinstalliert `gpiozero`/`lgpio`. Das Telefon startet dann nicht mehr
+> (`ModuleNotFoundError: No module named 'gpiozero'`, Restart-Schleife, kein
+> Klingeln). Immer `uv sync --extra pi`. Passiert am 2026-08-12 genau so.
+
 ```bash
-ssh telefon-ki "cd ~/telefon-ai && git pull && .venv/bin/pip install -e ."
+ssh telefon-ki "cd ~/telefon-ai && git pull && ~/.local/bin/uv sync --extra pi"
 # KITELEFON_TASKS_DATABASE_URL in die .env auf telefon-ki eintragen, Dienst neu starten.
 # Migration der offenen Aufgaben (einmalig, vom Mac):
 scp telefon-ki:~/telefon-ai/tasks.db /tmp/telefon-tasks.db
