@@ -152,6 +152,20 @@ def test_letzter_textblock_gewinnt_bei_web_suche():
     assert out.result == "Biotonne: alle 14 Tage, naechste am 14.08."
 
 
+def test_json_zaun_mitten_im_fliesstext():
+    """Real beobachtet: Haiku schreibt Prosa UND den JSON-Zaun in denselben Block.
+
+    Aufgabe #11 lieferte dadurch Fliesstext plus rohes JSON als "Ergebnis".
+    """
+    payload = (
+        "**Fehlanzeige:** Die Termine sind strassenspezifisch.\n\n"
+        '```json\n{"answer": "Termine nur personalisiert bei der AVL abrufbar.", '
+        '"recurring": false, "next_run": null}\n```'
+    )
+    out = process_task(_mock_client(payload), _task(id=14), model="claude-haiku-4-5")
+    assert out.result == "Termine nur personalisiert bei der AVL abrufbar."
+
+
 def test_pause_turn_wird_fortgesetzt_und_kosten_summiert():
     """pause_turn = Iterationslimit der Suchschleife; die Antwort muss weitergehen."""
     payload = json.dumps({"answer": "Fertig.", "recurring": False, "next_run": None})

@@ -43,7 +43,7 @@ Kein Text ausserhalb des JSON."""
 
 # Haiku verpackt das JSON in der Praxis in einen Markdown-Zaun, obwohl der
 # Prompt "kein Text ausserhalb des JSON" verlangt. Beobachtet am 2026-08-12.
-_ZAUN = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
+_ZAUN = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 # Die Web-Suche liefert Belegstellen als <cite index="...">…</cite> mit.
 # Fuer den Menschen am Ende der Kette ist das Rauschen.
 _CITE = re.compile(r"</?cite[^>]*>")
@@ -57,10 +57,20 @@ class ProcessResult:
 
 
 def _parse_json(text: str) -> Any:
-    """Das JSON-Objekt aus einem Textblock, oder None."""
-    zaun = _ZAUN.match(text)
+    """Das JSON-Objekt aus einem Textblock, oder None.
+
+    Drei Formen kommen real vor: reines JSON, ein Block der komplett aus
+    einem Codezaun besteht, und — bei Aufgabe #11 beobachtet — Prosa mit
+    einem eingebetteten Zaun. Deshalb erst die Zaeune von hinten, dann der
+    ganze Text.
+    """
+    for kandidat in reversed(_ZAUN.findall(text)):
+        try:
+            return json.loads(kandidat)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
     try:
-        return json.loads(zaun.group(1) if zaun else text)
+        return json.loads(text)
     except (json.JSONDecodeError, TypeError, ValueError):
         return None
 
