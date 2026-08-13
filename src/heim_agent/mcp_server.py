@@ -34,10 +34,10 @@ PERSONEN = {"florian", "karin"}
 # Repos nichts voneinander wissen — dafuer weist der Server einen Tippfehler
 # sofort ab, statt dass das Telefon spaeter stumm auf die Standardstimme
 # zurueckfaellt.
+# "Java-Entwickler aus Indien" fehlt bewusst: Ravi soll nicht anrufen.
 ROLLEN = {
     "Hamburger", "Schwabe", "Berlinerin", "Verrückter Professor", "Gärtnerin",
-    "Französischer Koch", "Tech-Enthusiast", "Java-Entwickler aus Indien",
-    "Künstliche Intelligenz",
+    "Französischer Koch", "Tech-Enthusiast", "Künstliche Intelligenz",
 }
 
 
@@ -185,15 +185,23 @@ def complete_task(task_id: int, result: str, role_name: str = "") -> str:
     belegte Fehlanzeige ist brauchbar, eine plausible Erfindung nicht.
 
     role_name: WER es am Telefon vorliest, wenn zurueckgerufen wird. Waehl
-    die Figur, die zum Inhalt passt — das ist eine inhaltliche Entscheidung,
+    die Figur, die zum Thema passt — das ist eine inhaltliche Entscheidung,
     du hast das Ergebnis gerade gelesen:
 
-      Gärtnerin ............... Pflanzen, Garten, Wetter, Jahreszeiten
-      Französischer Koch ...... Essen, Rezepte, Einkauf, Restaurants
-      Java-Entwickler aus Indien / Tech-Enthusiast ... Technik, Software
-      Verrückter Professor .... Wissenschaft, Zahlen, Erklaerbaeres
-      Hamburger / Schwabe / Berlinerin ... Regionales, Alltag, Wege
+      Hamburger ............... Wetter, Klima, Wirtschaft
+      Schwabe ................. Grossraum Stuttgart und Baden-Wuerttemberg,
+                                auch Kultur dort
+      Berlinerin .............. Kultur, Wirtschaft, Politik (ueberregional)
+      Verrückter Professor .... Wissenschaft, Geschichte, Erklaerbaeres
+      Gärtnerin ............... Pflanzen, Garten, rund ums und im Haus
+      Französischer Koch ...... Essen, Trinken, Rezepte, Lebensart, Urlaub
+                                (nicht nur Frankreich)
+      Tech-Enthusiast ......... Technik, Computer, Programmieren
       Künstliche Intelligenz .. alles andere; leer lassen wirkt genauso
+
+    Ueberschneiden sich zwei, entscheidet der oertliche Bezug: eine
+    Ausstellung in Stuttgart nimmt der Schwabe, eine in Hamburg oder
+    ueberregional die Berlinerin.
 
     Bei Zweifel leer lassen. Eine unpassende Figur ist schlimmer als keine.
     """
