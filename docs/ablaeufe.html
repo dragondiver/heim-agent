@@ -209,12 +209,13 @@
 
 <main>
   <header>
-    <p class="eyebrow">heim-agent · Stand 13. August 2026</p>
+    <p class="eyebrow">heim-agent · Stand 13. August 2026, nachmittags</p>
     <h1>Wege einer Aufgabe</h1>
     <p class="lede">
       Vom Eintrag in die Warteschlange bis dorthin, wo das Ergebnis ankommt.
-      Zwei Wege, ein gemeinsamer Anfang: <code>deliver_via</code> entscheidet
-      erst ganz am Ende, wohin die Antwort geht.
+      Zwei Zustellwege, ein gemeinsamer Anfang: <code>deliver_via</code>
+      entscheidet erst ganz am Ende, wohin die Antwort geht — und
+      <code>deliver_to</code>, an wen.
     </p>
   </header>
 
@@ -231,7 +232,7 @@
       </div>
       <div class="fact">
         <h3>Ende</h3>
-        <p>Eine Mail an <strong>NOTIFY_EMAIL</strong>, verschickt über Resend, und <code>delivered_at</code> steht in der Datenbank.</p>
+        <p>Eine Mail über <strong>Resend</strong> an Florian, Karin oder eine genannte Adresse.</p>
       </div>
       <div class="fact">
         <h3>Dauer</h3>
@@ -248,19 +249,19 @@ sequenceDiagram
     participant Q as Warteschlange<br/>(Postgres)
     participant C as Cowork<br/>(claude.ai)
     participant W as Worker<br/>(raspi-agent)
-    participant M as Postfach
+    participant M as Resend
 
-    T->>Q: INSERT deliver_via='email'
+    T->>Q: INSERT deliver_via='email'<br/>deliver_to='florian'
     Note right of Q: status = queued
 
     loop alle 5 Minuten
         C->>Q: claim_task
     end
     Q-->>C: Aufgabe + Beschreibung
-    Note right of Q: status = running<br/>started_at gesetzt
+    Note right of Q: status = running
 
     C->>C: recherchieren, Quellen belegen
-    C->>Q: complete_task(id, result)
+    C->>Q: complete_task(id, result, role_name)
     Note right of Q: status = done<br/>nur wenn sie running war
 
     loop alle 60 Sekunden
@@ -270,18 +271,22 @@ sequenceDiagram
 
     W->>M: POST api.resend.com
 
-    alt Mail angenommen
+    alt angenommen
         M-->>W: ok
         W->>Q: delivered_at = jetzt
-    else Resend lehnt ab oder ist offline
+    else abgelehnt oder offline
         W->>Q: delivery_attempts + 1
         Note right of Q: nach 3 Versuchen Ruhe —<br/>bleibt sichtbar unzugestellt
     end
       </pre>
-      <figcaption>src/heim_agent/deliver.py — pending() → deliver_one() → _mail()</figcaption>
+      <figcaption>src/heim_agent/deliver.py — pending() → deliver_one() → _mail() → notify.send()</figcaption>
     </figure>
 
     <dl class="notes">
+      <div class="note">
+        <dt>Empfänger</dt>
+        <dd><code>florian</code> und <code>karin</code> löst der Zusteller über die <code>.env</code> auf, eine Adresse mit <code>@</code> nimmt er direkt. <strong>Die Adressen stehen nie im Prompt</strong> — sonst tauchen sie irgendwann in einer Antwort auf.</dd>
+      </div>
       <div class="note">
         <dt>Telefon offline</dt>
         <dd>Findet telefon-ki die Datenbank nicht, landet die Aufgabe in einer lokalen SQLite-Datei und wird beim nächsten geglückten Eintrag nachgeschoben. <strong>Nichts geht verloren.</strong></dd>
@@ -295,8 +300,8 @@ sequenceDiagram
         <dd><code>delivered_at</code> verhindert sie. Ohne diesen Zeitstempel käme dieselbe Antwort bei jedem Durchlauf des Workers erneut an.</dd>
       </div>
       <div class="note">
-        <dt>Zu früh abgehakt</dt>
-        <dd><code>complete_task</code> greift nur bei <code>running</code>. Eine Aufgabe, die erst nächste Woche fällig ist, lässt sich nicht vorab erledigen.</dd>
+        <dt>Cloudflare</dt>
+        <dd>Resend steht dahinter, und die Standardkennung von <code>urllib</code> ist gesperrt — HTTP 403 mit <code>error code: 1010</code>. Sieht aus wie ein ungültiger Schlüssel, ist keiner. Ein eigener <code>User-Agent</code> genügt.</dd>
       </div>
     </dl>
   </section>
@@ -310,15 +315,15 @@ sequenceDiagram
     <div class="facts">
       <div class="fact">
         <h3>Auslöser</h3>
-        <p>Wie oben — nur wurde im Gespräch ein <strong>Rückruf</strong> gewünscht statt einer Mail.</p>
+        <p>Wie oben — nur wurde ein <strong>Rückruf</strong> gewünscht statt einer Mail. <code>deliver_to</code> bleibt leer.</p>
       </div>
       <div class="fact">
         <h3>Ende</h3>
-        <p>Das Telefon klingelt, die Rolle liest das Ergebnis vor.</p>
+        <p>Das Telefon klingelt, die von Cowork gewählte Figur liest das Ergebnis vor.</p>
       </div>
       <div class="fact">
-        <h3>Heute</h3>
-        <p>Der Rückruf <strong>scheitert dreimal</strong> und wird als Mail zugestellt — telefon-ki hört noch nicht zu.</p>
+        <h3>Geduld</h3>
+        <p><strong>Fünf Versuche</strong> über eine Viertelstunde. Erst danach kommt es als Mail.</p>
       </div>
     </div>
 
@@ -331,55 +336,105 @@ sequenceDiagram
     participant W as Worker<br/>(raspi-agent)
     participant T as telefon-ki
     participant F as Florian
-    participant M as Postfach
 
     Note over Q: Aufgabe ist done,<br/>deliver_via = 'callback'
 
     W->>Q: was ist fertig und noch nicht raus?
-    Q-->>W: Aufgabe + Ergebnis
+    Q-->>W: Ergebnis + role_name
 
     W->>T: POST CALLBACK_URL<br/>X-Agent-Token
 
-    alt Antwort 2xx
-        T->>F: Telefon klingelt
+    alt 202 — Telefon frei
+        T->>F: es klingelt
         F->>T: abheben
-        T->>F: Rolle liest das Ergebnis vor
+        Note over T: Sitzung entsteht erst jetzt,<br/>ein bis zwei Sekunden
+        T->>F: "Aufgabe erledigt. Hast du einen Moment?"
+        F->>T: "Ja"
+        T->>F: liest das Ergebnis vor
         W->>Q: delivered_at = jetzt
-    else keine Antwort, Zeitüberschreitung, Fehlercode
+    else 503 — gerade im Gespräch
         W->>Q: delivery_attempts + 1
-        Note right of W: Versuch 1 und 2:<br/>beim nächsten Durchlauf erneut
-        W->>M: Versuch 3 — Mail statt Rückruf
-        M-->>W: ok
-        W->>Q: delivered_at = jetzt
+        Note right of W: erneut nach 1, 2, 4, 8 Minuten
+        W->>F: nach 5 Versuchen doch per Mail
     end
       </pre>
-      <figcaption>src/heim_agent/deliver.py — _ring(), Rückfall auf _mail() nach MAX_ATTEMPTS</figcaption>
+      <figcaption>src/heim_agent/deliver.py — _ring() · src/kitelefon/rueckruf.py · call_manager._rueckruf()</figcaption>
     </figure>
-
-    <div class="callout">
-      <p class="eyebrow">Noch nicht gebaut</p>
-      <p>
-        telefon-ki hat keinen HTTP-Zuhörer — telefon-ai ist bewusst ohne
-        Web-Framework gebaut. Bis der Endpunkt existiert, läuft jeder Rückruf
-        in den unteren Zweig und kommt als Mail an. Der Vertrag steht:
-        <code>task_id</code>, <code>agent_type</code>,
-        <code>description</code>, <code>result</code> als JSON, optional mit
-        <code>X-Agent-Token</code>, Antwort 2xx heißt angenommen.
-      </p>
-    </div>
 
     <dl class="notes">
       <div class="note">
-        <dt>Warum Mail</dt>
-        <dd>Der falsche Kanal ist besser als ein Ergebnis, das niemand je sieht. Deshalb der Rückfall — statt es <strong>still liegen zu lassen</strong>.</dd>
+        <dt>Wer vorliest</dt>
+        <dd>Cowork wählt beim Abschließen mit <code>role_name</code> die Figur zum Thema — Gärtnerin für Pflanzen, Hamburger fürs Wetter, Schwabe für Stuttgart. Die Liste steht als <code>enum</code> im Schema, nicht als Fließtext. Ohne Angabe liest die neutrale KI-Stimme.</dd>
       </div>
       <div class="note">
-        <dt>Warum nur drei</dt>
-        <dd>Ein Telefon, das dreimal nicht erreichbar war, ist keine Netzstörung mehr, sondern aus. Ein Zusteller, der ewig weiterprobiert, füllt nur das Log.</dd>
+        <dt>Als KI erkennbar</dt>
+        <dd>Auch als Gärtnerin gibt sich der Bote als KI zu erkennen. Sonst müsste die Figur erklären, woher sie die Recherche hat.</dd>
       </div>
       <div class="note">
-        <dt>Kein Token</dt>
-        <dd><code>X-Agent-Token</code> ist optional. Ohne ihn nimmt telefon-ki jeden entgegen, der die Adresse kennt — im Heimnetz vertretbar, aber eine bewusste Entscheidung.</dd>
+        <dt>Erst fragen</dt>
+        <dd>Die ersten Worte eines Anrufs gehen verloren — der Hörer ist noch auf dem Weg ans Ohr. Deshalb zwei Schritte: anmelden und fragen, ob es passt; vorlesen erst nach dem Ja.</dd>
+      </div>
+      <div class="note">
+        <dt>Unterbrechen</dt>
+        <dd>Erwünscht. Der vollständige Text bleibt im Prompt, die Figur setzt danach dort fort, wo sie war.</dd>
+      </div>
+      <div class="note">
+        <dt>Besetzt</dt>
+        <dd><code>503</code> heißt „gerade im Gespräch". Der Zusteller versucht es später statt dazwischenzuklingeln — <strong>und der Zustand muss sich von selbst zurücksetzen.</strong> Am 13.08. tat er das nicht: ein Gespräch endete nie, weil das Auflegen die Hauptschleife nicht erreichte.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section>
+    <div>
+      <p class="eyebrow">Weg 2b</p>
+      <h2>„Schick mir das per Mail"</h2>
+    </div>
+
+    <p class="lede">
+      Mitten im Rückruf. Das Telefon verschickt nichts selbst — es stellt die
+      Aufgabe zurück in die Zustellung und ändert den Weg. So gibt es den
+      Mailversand genau einmal im Haus, mit einem Schlüssel und einem
+      Fehlerpfad, statt zweimal in zwei Repos.
+    </p>
+
+    <figure>
+      <pre class="mermaid">
+%%{init: {"theme":"neutral","themeVariables":{"fontFamily":"ui-monospace, SFMono-Regular, Menlo, monospace","fontSize":"13px","primaryColor":"#ffffff","lineColor":"#5a6472"}}}%%
+sequenceDiagram
+    autonumber
+    participant F as Florian
+    participant T as telefon-ki
+    participant Q as Warteschlange
+    participant W as Worker
+    participant M as Resend
+
+    F->>T: "Kannst du mir das als Mail schicken?"
+    T->>F: "An dich oder an Karin?"
+    F->>T: "An mich"
+    T->>Q: ergebnis_per_mail<br/>deliver_via='email', deliver_to='florian'<br/>delivered_at = NULL, attempts = 0
+
+    alt Aufgabe zurückgestellt
+        Q-->>T: ok
+        T->>F: "Kommt per Mail"
+        W->>Q: was ist fertig und noch nicht raus?
+        W->>M: POST api.resend.com
+    else Datenbank nicht erreichbar
+        Q-->>T: Fehler
+        T->>F: sagt ehrlich, dass es nicht geklappt hat
+    end
+      </pre>
+      <figcaption>src/kitelefon/call_manager.py — _handle_ergebnis_per_mail() · tasks.py — nachtraeglich_per_mail()</figcaption>
+    </figure>
+
+    <dl class="notes">
+      <div class="note">
+        <dt>Erst das Werkzeug</dt>
+        <dd>„Kommt per Mail" wird erst gesagt, wenn das Werkzeug geantwortet hat. <strong>Eine Zusage ohne Handlung ist der teuerste Fehler dieses Systems</strong> — bei einer fehlenden Mail sieht man, dass etwas fehlt; nach einer falschen Zusage legt man auf und hält es für erledigt.</dd>
+      </div>
+      <div class="note">
+        <dt>Ohne Rückruf</dt>
+        <dd>Außerhalb eines Rückrufs gibt es kein Ergebnis, auf das sich das beziehen könnte. Dann lehnt das Werkzeug ab, statt still nichts zu tun.</dd>
       </div>
     </dl>
   </section>
@@ -389,6 +444,9 @@ sequenceDiagram
       Gemeinsam gilt: Kein Fehlerpfad endet still. Jeder Fehlschlag steht in
       der Datenbank und wird gemeldet — und was sich nicht zustellen lässt,
       bleibt als unzugestellt sichtbar, statt als erledigt zu gelten.
+      Erstmals vollständig durchgelaufen am 13. August 2026 um 10:36 Uhr:
+      Aufgabe am Telefon delegiert, von Cowork bearbeitet, per Rückruf
+      zugestellt, auf Bitte hin zusätzlich per Mail.
     </p>
   </footer>
 </main>

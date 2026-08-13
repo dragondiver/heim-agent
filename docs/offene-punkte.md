@@ -1,4 +1,51 @@
-# Offene Punkte — Stand 2026-08-12 (abends aktualisiert)
+# Offene Punkte — Stand 2026-08-13, mittags
+
+## Erledigt am 13.08.
+
+- Rueckruf gebaut und im Betrieb bewaehrt (Aufgabe #17, 10:36 Uhr): am
+  Telefon delegiert, von Cowork bearbeitet, per Rueckruf zugestellt, auf
+  Bitte hin zusaetzlich per Mail.
+- Zustellung per Resend statt SMTP. Eigener Schluessel.
+- Empfaenger: `deliver_to` nimmt florian, karin oder eine Mailadresse.
+- Vorlesende Figur: Cowork waehlt sie mit `role_name` beim Abschliessen.
+- Geschlossene Wertelisten stehen als `enum` im MCP-Schema.
+- `ergebnis_per_mail`: Mailwunsch mitten im Rueckruf.
+- `deploy/push.sh` (spiegeln + neu starten) und `deploy/tools_list.py`
+  (was liefert der laufende Server wirklich aus?).
+
+## Noch offen
+
+### C6. Figurenliste steht an drei Stellen
+
+`ROLLEN` und das `Figur`-Literal in heim-agent, `ROLES` in telefon-ai. Die
+Doppelung zwischen den Repos ist gewollt — sie wissen nichts voneinander und
+sollen es nicht. Die dritte Stelle ist es nicht: `ROLLEN` laesst sich aus
+dem Literal ableiten.
+
+### C7. Gespraech ohne Obergrenze
+
+Am 13.08. hing ein Rueckruf sieben Minuten im Zustand `in_call`, weil das
+Auflegen die Hauptschleife nicht erreichte. Behoben — aber ein Zustand, der
+nur beim Betreten geprueft wird und sich nie von selbst zuruecksetzt, ist
+dieselbe Falle wie die Aufgaben auf `running`. Dort gibt es die Rueckholung
+nach zehn Minuten; beim Telefon fehlt das Gegenstueck.
+
+### C8. Unzustellbares faellt niemandem auf
+
+Nach der letzten vergeblichen Zustellung schreibt der Zusteller ein ERROR
+ins Log und schweigt. Niemand liest Logs. Der Watchdog koennte auch nach
+unzugestellten Ergebnissen schauen, nicht nur nach dem Herzschlag.
+
+### E7. Takt von Cowork
+
+288 Laeufe am Tag, fast alle ohne Arbeit. Ein Ausloesen von aussen ist nicht
+moeglich (geprueft: die Trigger-Schnittstelle von claude.ai kennt den
+Cowork-Zeitplan nicht, und der Pi hat keinen OAuth-Zugang). Vorschlag: auf
+15 Minuten heruntergehen, der Worker faengt Ausfaelle nach 30 Minuten ab.
+
+---
+
+## Aeltere Punkte
 
 ## Erledigt seit der ersten Fassung
 
