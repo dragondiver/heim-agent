@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from datetime import datetime
+from typing import Literal
 
 import psycopg
 from dotenv import load_dotenv
@@ -24,6 +25,12 @@ mcp = MCPServer("agent-tasks")
 # statt zu raten.
 ZUSTELLWEGE = {"email", "callback"}
 
+# Als Literal in der Signatur wird daraus ein enum im JSON-Schema. Der
+# Aufrufer sieht die zulaessigen Werte damit strukturell und nicht nur als
+# Fliesstext in der Beschreibung — Konvention wird zu Validierung.
+Zustellweg = Literal["email", "callback"]
+Aufgabenart = Literal["research", "reminder", "booking", "other"]
+
 # Wer im Haus Post bekommen kann. Die Adressen stehen in der .env
 # (NOTIFY_EMAIL_FLORIAN, NOTIFY_EMAIL_KARIN) — hier stehen nur die Namen,
 # damit keine Mailadresse in einer Werkzeugbeschreibung landet und von dort
@@ -39,6 +46,12 @@ ROLLEN = {
     "Hamburger", "Schwabe", "Berlinerin", "Verrückter Professor", "Gärtnerin",
     "Französischer Koch", "Tech-Enthusiast", "Künstliche Intelligenz",
 }
+# Leerer String zuerst: das ist die Vorgabe "keine bestimmte Figur".
+Figur = Literal[
+    "", "Hamburger", "Schwabe", "Berlinerin", "Verrückter Professor",
+    "Gärtnerin", "Französischer Koch", "Tech-Enthusiast",
+    "Künstliche Intelligenz",
+]
 
 
 def _connect() -> psycopg.Connection:
@@ -48,9 +61,9 @@ def _connect() -> psycopg.Connection:
 @mcp.tool()
 def add_task(
     description: str,
-    deliver_via: str,
+    deliver_via: Zustellweg,
     deliver_to: str = "",
-    agent_type: str = "research",
+    agent_type: Aufgabenart = "research",
     scheduled_for: str = "",
 ) -> str:
     """Einen Agent-Task anlegen — eine Aufgabe, die der Heim-Agent spaeter
@@ -67,8 +80,6 @@ def add_task(
     "karin" oder eine Mailadresse. FRAG NACH, wenn es nicht aus dem Gespraech
     hervorgeht. Bei "callback" bleibt es leer — es klingelt das Telefon im
     Flur, das steht niemandem einzeln zu.
-
-    agent_type: research | reminder | booking | other.
 
     scheduled_for: ISO-Zeitpunkt (z.B. "2026-08-17T05:00:00+02:00"), ab dem
     die Aufgabe faellig ist; leer heisst sofort. Damit legst du auch die
@@ -176,7 +187,7 @@ def claim_task() -> str:
 
 
 @mcp.tool()
-def complete_task(task_id: int, result: str, role_name: str = "") -> str:
+def complete_task(task_id: int, result: str, role_name: Figur = "") -> str:
     """Das Ergebnis eines Agent-Tasks zurueckschreiben und ihn abschliessen.
 
     Nur moeglich fuer eine Aufgabe, die du zuvor mit claim_task uebernommen
