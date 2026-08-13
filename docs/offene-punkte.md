@@ -25,10 +25,17 @@ optional mit `X-Agent-Token`. Antwort 2xx heisst angenommen. telefon-ki hat
 noch keinen HTTP-Zuhoerer — bis der existiert, faellt jeder Rueckruf nach
 drei Versuchen auf Mail zurueck.
 
-### E2. SMTP-Zugangsdaten — jetzt der Engpass
+### E2. Resend-Schluessel — jetzt der Engpass
 
-Ohne sie stellt der Worker gar nichts zu, weder Mail noch Rueckruf-Fallback.
-Erst eintragen, dann `heim-worker` wieder aktivieren.
+Ein eigener API-Schluessel fuer heim-agent (nicht der von mise-en-place, der
+soll sich sperren lassen, ohne dort die Anmeldung mitzureissen). Dann in die
+`.env` auf raspi-agent:
+
+    RESEND_API_KEY=re_...
+    NOTIFY_EMAIL=florianhuber1963@gmail.com
+
+Ohne den Schluessel stellt der Worker gar nichts zu, weder Mail noch
+Rueckruf-Fallback. Erst eintragen, dann `heim-worker` aktivieren.
 
 ### E1 (erledigt, zur Nachlese). Wer bearbeitet terminierte Aufgaben?
 
@@ -48,13 +55,13 @@ Blockiert C1 und C2.
 
 `heim-watchdog.timer` prüft alle 10 Minuten den Worker-Heartbeat. Der ist
 dauerhaft veraltet, also ruft der Watchdog jedes Mal `notify.send`. Still
-bleibt das nur, weil SMTP fehlt — mit E2 kämen alle 10 Minuten Mails.
+bleibt das nur, weil der Mailweg fehlt — mit E2 kämen alle 10 Minuten Mails.
 
 Fix: Watchdog prüft zuerst `systemctl is-enabled heim-worker` und schweigt,
 wenn der Worker bewusst aus ist. Hängt an E1 (bei Weg 1 entfällt das Problem
 teilweise, der Check ist trotzdem richtig).
 
-### E2. SMTP-Zugangsdaten
+### E2 (ersetzt, siehe oben). SMTP-Zugangsdaten
 
 Gmail-App-Passwort in die `.env` auf raspi-agent. Ohne das ist jeder
 Fehlerpfad stumm — `notify.send` loggt nur eine Warnung. Erst nach C1

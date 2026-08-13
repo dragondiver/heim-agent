@@ -1,0 +1,68 @@
+import json
+import urllib.error
+
+from heim_agent import notify
+
+
+class FakeAntwort:
+    def __init__(self, status=200):
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_ohne_schluessel_kein_versand(monkeypatch, caplog):
+    """Fehlende Konfiguration darf nicht als Erfolg durchgehen."""
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    assert notify.send("Betreff", "Text") is False
+
+
+def test_mail_geht_an_resend(monkeypatch):
+    gesendet = {}
+
+    def fake_urlopen(req, timeout=None):
+        gesendet["url"] = req.full_url
+        gesendet["auth"] = req.get_header("Authorization")
+        gesendet["body"] = json.loads(req.data)
+        return FakeAntwort()
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
+
+    assert notify.send("Aufgabe erledigt", "93 km") is True
+    assert gesendet["url"] == notify.API
+    assert gesendet["auth"] == "Bearer re_test"
+    assert gesendet["body"]["to"] == ["florian@example.com"]
+    assert gesendet["body"]["subject"] == "[Heim-Agent] Aufgabe erledigt"
+    assert gesendet["body"]["text"] == "93 km"
+
+
+def test_abgelehnte_mail_meldet_fehlschlag(monkeypatch):
+    """Ein abgelaufener Schluessel darf nicht als zugestellt gelten."""
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(
+            notify.API, 401, "Unauthorized", {}, __import__("io").BytesIO(b'{"message":"invalid"}')
+        )
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_alt")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
+
+    assert notify.send("Betreff", "Text") is False
+
+
+def test_netzausfall_meldet_fehlschlag(monkeypatch):
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.URLError("kein Netz")
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
+
+    assert notify.send("Betreff", "Text") is False

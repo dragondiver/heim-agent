@@ -1,36 +1,67 @@
-"""Benachrichtigungen. Bis Home Assistant steht: E-Mail via SMTP."""
+"""Benachrichtigungen per E-Mail über Resend.
+
+Vorher lief das über SMTP mit einem Gmail-App-Passwort. Resend ist der
+kürzere Weg: mise-en-place verschickt seine Anmelde-Codes schon darüber, die
+Absenderdomain ist verifiziert, und ein POST vom Raspberry aus scheitert
+nicht an blockierten Mail-Ports. Der Schlüssel ist bewusst ein eigener und
+nicht der von mise-en-place — sperren soll man ihn können, ohne dort die
+Anmeldung mitzureißen.
+"""
+import json
 import logging
 import os
-import smtplib
-from email.message import EmailMessage
+import urllib.error
+import urllib.request
 
 log = logging.getLogger("notify")
 
+API = "https://api.resend.com/emails"
+DEFAULT_FROM = "Heim-Agent <noreply@mise-en-place.app>"
+
 
 def send(subject: str, body: str) -> bool:
-    """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker
-    nicht anhalten. Sie landet dann wenigstens im Log.
+    """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
+    anhalten. Sie landet dann wenigstens im Log.
 
     Rueckgabe: ob die Mail wirklich raus ist. Der Zusteller muss das wissen,
     sonst hakt er eine Aufgabe als zugestellt ab, die nie ankam.
     """
-    host = os.environ.get("SMTP_HOST")
+    key = os.environ.get("RESEND_API_KEY")
     empfaenger = os.environ.get("NOTIFY_EMAIL")
-    if not host or not empfaenger:
-        log.warning("SMTP nicht konfiguriert — nur im Log: %s | %s", subject, body[:200])
+    if not key or not empfaenger:
+        log.warning("Resend nicht konfiguriert — nur im Log: %s | %s", subject, body[:200])
         return False
+
+    daten = json.dumps(
+        {
+            "from": os.environ.get("NOTIFY_FROM", DEFAULT_FROM),
+            "to": [empfaenger],
+            "subject": f"[Heim-Agent] {subject}",
+            "text": body,
+        },
+        ensure_ascii=False,
+    ).encode()
+    req = urllib.request.Request(
+        API,
+        data=daten,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="POST",
+    )
     try:
-        msg = EmailMessage()
-        msg["Subject"] = f"[Heim-Agent] {subject}"
-        msg["From"] = os.environ["SMTP_USER"]
-        msg["To"] = empfaenger
-        msg.set_content(body)
-        with smtplib.SMTP(host, int(os.environ.get("SMTP_PORT", "587")), timeout=20) as s:
-            s.starttls()
-            s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
-            s.send_message(msg)
-        log.info("benachrichtigt: %s", subject)
-        return True
-    except Exception as e:  # noqa: BLE001 — Zustellweg darf nie der Grund sein
+        with urllib.request.urlopen(req, timeout=20) as antwort:
+            if 200 <= antwort.status < 300:
+                log.info("benachrichtigt: %s", subject)
+                return True
+            log.error("Resend antwortete %s: %s", antwort.status, subject)
+            return False
+    except urllib.error.HTTPError as e:
+        # Der Fehlertext von Resend sagt, was falsch ist — abgelaufener
+        # Schluessel, nicht verifizierte Domain. Ohne ihn sucht man blind.
+        log.error(
+            "Benachrichtigung abgelehnt (%s %s): %s | %s",
+            e.code, e.read()[:200].decode("utf-8", "replace"), subject, body[:200],
+        )
+        return False
+    except (urllib.error.URLError, OSError, ValueError) as e:
         log.error("Benachrichtigung fehlgeschlagen (%s): %s | %s", e, subject, body[:200])
         return False

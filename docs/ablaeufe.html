@@ -1,0 +1,394 @@
+<title>Wege einer Aufgabe — heim-agent</title>
+<style>
+  :root {
+    --ground: #f6f7f9;
+    --surface: #ffffff;
+    --plate: #f1f3f5;
+    --line: #dfe3e8;
+    --ink: #15191f;
+    --ink-soft: #566070;
+    --ink-faint: #838d9b;
+    --accent: #0f6e68;
+    --accent-soft: #e2efee;
+    --warn: #9a6414;
+    --warn-soft: #f6ecdb;
+    --danger: #a2382f;
+
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --step: 1.6rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0f1317;
+      --surface: #161b21;
+      --plate: #e8ebef;
+      --line: #2a323b;
+      --ink: #e6eaef;
+      --ink-soft: #a3aeba;
+      --ink-faint: #7c8794;
+      --accent: #4bb3aa;
+      --accent-soft: #17302e;
+      --warn: #d3a05a;
+      --warn-soft: #2c2418;
+      --danger: #d97a70;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0f1317;
+    --surface: #161b21;
+    --plate: #e8ebef;
+    --line: #2a323b;
+    --ink: #e6eaef;
+    --ink-soft: #a3aeba;
+    --ink-faint: #7c8794;
+    --accent: #4bb3aa;
+    --accent-soft: #17302e;
+    --warn: #d3a05a;
+    --warn-soft: #2c2418;
+    --danger: #d97a70;
+  }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    margin: 0;
+    padding: clamp(1.5rem, 4vw, 4rem) 1.25rem 5rem;
+  }
+
+  main {
+    max-width: 60rem;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3.5rem;
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0 0 0.75rem;
+  }
+
+  h1 {
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: clamp(2rem, 5vw, 2.9rem);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    margin: 0 0 0.9rem;
+  }
+
+  h2 {
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: clamp(1.45rem, 3vw, 1.9rem);
+    line-height: 1.2;
+    text-wrap: balance;
+    margin: 0;
+  }
+
+  h3 {
+    font-size: 0.8rem;
+    font-family: var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    font-weight: 500;
+    margin: 0 0 0.4rem;
+  }
+
+  p { margin: 0; max-width: 62ch; }
+  .lede { color: var(--ink-soft); font-size: 1.06rem; max-width: 60ch; }
+
+  header { border-bottom: 1px solid var(--line); padding-bottom: 2rem; }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--step);
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 1rem;
+  }
+
+  .fact {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 0.9rem 1rem;
+  }
+
+  .fact p { font-size: 0.94rem; color: var(--ink-soft); }
+  .fact strong { color: var(--ink); font-weight: 600; }
+
+  figure {
+    margin: 0;
+    background: var(--plate);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 1.25rem 0.5rem;
+    overflow-x: auto;
+  }
+
+  figure .mermaid { min-width: 34rem; }
+
+  figcaption {
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--ink-faint);
+    padding: 0.9rem 1rem 0;
+    letter-spacing: 0.03em;
+  }
+
+  .notes { display: flex; flex-direction: column; gap: 0.65rem; }
+
+  .note {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr;
+    gap: 1rem;
+    align-items: baseline;
+    border-top: 1px solid var(--line);
+    padding-top: 0.65rem;
+  }
+
+  .note dt {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+  }
+
+  .note dd { margin: 0; font-size: 0.95rem; color: var(--ink-soft); }
+  .note dd strong { color: var(--ink); font-weight: 600; }
+
+  .callout {
+    border-left: 3px solid var(--warn);
+    background: var(--warn-soft);
+    padding: 0.9rem 1.1rem;
+    border-radius: 0 3px 3px 0;
+  }
+
+  .callout p { font-size: 0.95rem; color: var(--ink); }
+  .callout .eyebrow { color: var(--warn); margin-bottom: 0.35rem; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 0.08em 0.35em;
+    border-radius: 2px;
+  }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding-top: 1.5rem;
+    color: var(--ink-faint);
+    font-size: 0.88rem;
+  }
+
+  @media (max-width: 32rem) {
+    .note { grid-template-columns: 1fr; gap: 0.15rem; }
+  }
+</style>
+
+<main>
+  <header>
+    <p class="eyebrow">heim-agent · Stand 13. August 2026</p>
+    <h1>Wege einer Aufgabe</h1>
+    <p class="lede">
+      Vom Eintrag in die Warteschlange bis dorthin, wo das Ergebnis ankommt.
+      Zwei Wege, ein gemeinsamer Anfang: <code>deliver_via</code> entscheidet
+      erst ganz am Ende, wohin die Antwort geht.
+    </p>
+  </header>
+
+  <section>
+    <div>
+      <p class="eyebrow">Weg 1</p>
+      <h2>deliver_via = email</h2>
+    </div>
+
+    <div class="facts">
+      <div class="fact">
+        <h3>Auslöser</h3>
+        <p>Ein Gespräch am Telefon, in dem <strong>delegate_task</strong> greift — oder ein Eintrag über den Connector.</p>
+      </div>
+      <div class="fact">
+        <h3>Ende</h3>
+        <p>Eine Mail an <strong>NOTIFY_EMAIL</strong>, verschickt über Resend, und <code>delivered_at</code> steht in der Datenbank.</p>
+      </div>
+      <div class="fact">
+        <h3>Dauer</h3>
+        <p>Bis zu <strong>fünf Minuten</strong> bis zur Bearbeitung, danach höchstens eine Minute bis zur Mail.</p>
+      </div>
+    </div>
+
+    <figure>
+      <pre class="mermaid">
+%%{init: {"theme":"neutral","themeVariables":{"fontFamily":"ui-monospace, SFMono-Regular, Menlo, monospace","fontSize":"13px","primaryColor":"#ffffff","lineColor":"#5a6472"}}}%%
+sequenceDiagram
+    autonumber
+    participant T as telefon-ki
+    participant Q as Warteschlange<br/>(Postgres)
+    participant C as Cowork<br/>(claude.ai)
+    participant W as Worker<br/>(raspi-agent)
+    participant M as Postfach
+
+    T->>Q: INSERT deliver_via='email'
+    Note right of Q: status = queued
+
+    loop alle 5 Minuten
+        C->>Q: claim_task
+    end
+    Q-->>C: Aufgabe + Beschreibung
+    Note right of Q: status = running<br/>started_at gesetzt
+
+    C->>C: recherchieren, Quellen belegen
+    C->>Q: complete_task(id, result)
+    Note right of Q: status = done<br/>nur wenn sie running war
+
+    loop alle 60 Sekunden
+        W->>Q: was ist fertig und noch nicht raus?
+    end
+    Q-->>W: Aufgabe + Ergebnis
+
+    W->>M: POST api.resend.com
+
+    alt Mail angenommen
+        M-->>W: ok
+        W->>Q: delivered_at = jetzt
+    else Resend lehnt ab oder ist offline
+        W->>Q: delivery_attempts + 1
+        Note right of Q: nach 3 Versuchen Ruhe —<br/>bleibt sichtbar unzugestellt
+    end
+      </pre>
+      <figcaption>src/heim_agent/deliver.py — pending() → deliver_one() → _mail()</figcaption>
+    </figure>
+
+    <dl class="notes">
+      <div class="note">
+        <dt>Telefon offline</dt>
+        <dd>Findet telefon-ki die Datenbank nicht, landet die Aufgabe in einer lokalen SQLite-Datei und wird beim nächsten geglückten Eintrag nachgeschoben. <strong>Nichts geht verloren.</strong></dd>
+      </div>
+      <div class="note">
+        <dt>Cowork steht</dt>
+        <dd>Bleibt eine Aufgabe länger als 30 Minuten liegen, holt der Worker sie selbst und bearbeitet sie über die API — und meldet per Mail, dass er einspringen musste.</dd>
+      </div>
+      <div class="note">
+        <dt>Doppelte Mail</dt>
+        <dd><code>delivered_at</code> verhindert sie. Ohne diesen Zeitstempel käme dieselbe Antwort bei jedem Durchlauf des Workers erneut an.</dd>
+      </div>
+      <div class="note">
+        <dt>Zu früh abgehakt</dt>
+        <dd><code>complete_task</code> greift nur bei <code>running</code>. Eine Aufgabe, die erst nächste Woche fällig ist, lässt sich nicht vorab erledigen.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section>
+    <div>
+      <p class="eyebrow">Weg 2</p>
+      <h2>deliver_via = callback</h2>
+    </div>
+
+    <div class="facts">
+      <div class="fact">
+        <h3>Auslöser</h3>
+        <p>Wie oben — nur wurde im Gespräch ein <strong>Rückruf</strong> gewünscht statt einer Mail.</p>
+      </div>
+      <div class="fact">
+        <h3>Ende</h3>
+        <p>Das Telefon klingelt, die Rolle liest das Ergebnis vor.</p>
+      </div>
+      <div class="fact">
+        <h3>Heute</h3>
+        <p>Der Rückruf <strong>scheitert dreimal</strong> und wird als Mail zugestellt — telefon-ki hört noch nicht zu.</p>
+      </div>
+    </div>
+
+    <figure>
+      <pre class="mermaid">
+%%{init: {"theme":"neutral","themeVariables":{"fontFamily":"ui-monospace, SFMono-Regular, Menlo, monospace","fontSize":"13px","primaryColor":"#ffffff","lineColor":"#5a6472"}}}%%
+sequenceDiagram
+    autonumber
+    participant Q as Warteschlange<br/>(Postgres)
+    participant W as Worker<br/>(raspi-agent)
+    participant T as telefon-ki
+    participant F as Florian
+    participant M as Postfach
+
+    Note over Q: Aufgabe ist done,<br/>deliver_via = 'callback'
+
+    W->>Q: was ist fertig und noch nicht raus?
+    Q-->>W: Aufgabe + Ergebnis
+
+    W->>T: POST CALLBACK_URL<br/>X-Agent-Token
+
+    alt Antwort 2xx
+        T->>F: Telefon klingelt
+        F->>T: abheben
+        T->>F: Rolle liest das Ergebnis vor
+        W->>Q: delivered_at = jetzt
+    else keine Antwort, Zeitüberschreitung, Fehlercode
+        W->>Q: delivery_attempts + 1
+        Note right of W: Versuch 1 und 2:<br/>beim nächsten Durchlauf erneut
+        W->>M: Versuch 3 — Mail statt Rückruf
+        M-->>W: ok
+        W->>Q: delivered_at = jetzt
+    end
+      </pre>
+      <figcaption>src/heim_agent/deliver.py — _ring(), Rückfall auf _mail() nach MAX_ATTEMPTS</figcaption>
+    </figure>
+
+    <div class="callout">
+      <p class="eyebrow">Noch nicht gebaut</p>
+      <p>
+        telefon-ki hat keinen HTTP-Zuhörer — telefon-ai ist bewusst ohne
+        Web-Framework gebaut. Bis der Endpunkt existiert, läuft jeder Rückruf
+        in den unteren Zweig und kommt als Mail an. Der Vertrag steht:
+        <code>task_id</code>, <code>agent_type</code>,
+        <code>description</code>, <code>result</code> als JSON, optional mit
+        <code>X-Agent-Token</code>, Antwort 2xx heißt angenommen.
+      </p>
+    </div>
+
+    <dl class="notes">
+      <div class="note">
+        <dt>Warum Mail</dt>
+        <dd>Der falsche Kanal ist besser als ein Ergebnis, das niemand je sieht. Deshalb der Rückfall — statt es <strong>still liegen zu lassen</strong>.</dd>
+      </div>
+      <div class="note">
+        <dt>Warum nur drei</dt>
+        <dd>Ein Telefon, das dreimal nicht erreichbar war, ist keine Netzstörung mehr, sondern aus. Ein Zusteller, der ewig weiterprobiert, füllt nur das Log.</dd>
+      </div>
+      <div class="note">
+        <dt>Kein Token</dt>
+        <dd><code>X-Agent-Token</code> ist optional. Ohne ihn nimmt telefon-ki jeden entgegen, der die Adresse kennt — im Heimnetz vertretbar, aber eine bewusste Entscheidung.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <footer>
+    <p>
+      Gemeinsam gilt: Kein Fehlerpfad endet still. Jeder Fehlschlag steht in
+      der Datenbank und wird gemeldet — und was sich nicht zustellen lässt,
+      bleibt als unzugestellt sichtbar, statt als erledigt zu gelten.
+    </p>
+  </footer>
+</main>
