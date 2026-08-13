@@ -22,7 +22,8 @@ def tools(db, monkeypatch):
 
 
 def test_add_und_list(tools, db):
-    out = tools.add_task(description="Wetter morgen?", agent_type="research", deliver_via="email")
+    out = tools.add_task(description="Wetter morgen?", agent_type="research",
+                         deliver_via="email", deliver_to="florian")
     assert "angelegt" in out
     assert "Wetter morgen?" in tools.list_tasks()
     # wirklich in der Datenbank gelandet, nicht nur im Rueckgabetext
@@ -30,7 +31,7 @@ def test_add_und_list(tools, db):
 
 
 def test_list_filtert_nach_status(tools, db):
-    tools.add_task(description="offen", deliver_via="email")
+    tools.add_task(description="offen", deliver_via="email", deliver_to="florian")
     erledigt = queue.add_task(db, source="claude", agent_type="research", description="fertig")
     queue.claim_task(db)
     queue.claim_task(db)
@@ -106,13 +107,14 @@ def test_list_zeigt_faelligkeit(tools, db):
 
 def test_add_task_mit_termin(tools, db):
     tools.add_task(description="Wochenrueckblick", deliver_via="email",
-                   scheduled_for="2026-08-17T05:00:00+00:00")
+                   deliver_to="florian", scheduled_for="2026-08-17T05:00:00+00:00")
     assert queue.claim_task(db) is None  # noch nicht faellig
     assert "faellig 2026-08-17 05:00" in tools.list_tasks()
 
 
 def test_add_task_mit_kaputtem_termin_legt_nichts_an(tools, db):
-    out = tools.add_task(description="egal", deliver_via="email", scheduled_for="naechsten Montag")
+    out = tools.add_task(description="egal", deliver_via="email", deliver_to="florian",
+                          scheduled_for="naechsten Montag")
     assert "kein gueltiger" in out
     assert queue.list_tasks(db) == []
 
@@ -134,3 +136,49 @@ def test_claim_nennt_den_zustellweg(tools, db):
     queue.add_task(db, source="telefon-ki", agent_type="research",
                    description="jeden Montag", deliver_via="callback")
     assert '"deliver_via": "callback"' in tools.claim_task()
+
+
+def test_mail_ohne_empfaenger_wird_abgelehnt(tools, db):
+    """Eine Mail ohne Adressaten ist eine Aufgabe, deren Antwort verfaellt."""
+    out = tools.add_task(description="Wetter?", deliver_via="email")
+    assert "fehlt der Empfaenger" in out
+    assert queue.list_tasks(db) == []
+
+
+def test_unbekannte_person_wird_abgelehnt(tools, db):
+    out = tools.add_task(description="Wetter?", deliver_via="email", deliver_to="onkel otto")
+    assert "kenne ich nicht" in out
+    assert queue.list_tasks(db) == []
+
+
+def test_freie_mailadresse_ist_erlaubt(tools, db):
+    tools.add_task(description="Wetter?", deliver_via="email", deliver_to="anna@example.com")
+    assert queue.list_tasks(db)[0]["deliver_to"] == "anna@example.com"
+
+
+def test_person_wird_kleingeschrieben_abgelegt(tools, db):
+    tools.add_task(description="Wetter?", deliver_via="email", deliver_to="Karin")
+    assert queue.list_tasks(db)[0]["deliver_to"] == "karin"
+
+
+def test_callback_braucht_keinen_empfaenger(tools, db):
+    tools.add_task(description="Wetter?", deliver_via="callback")
+    assert queue.list_tasks(db)[0]["deliver_to"] is None
+
+
+def test_rolle_wird_gespeichert(tools, db):
+    tid = queue.add_task(db, source="claude", agent_type="research",
+                         description="Lavendel schneiden?", deliver_via="callback")
+    tools.claim_task()
+    tools.complete_task(task_id=tid, result="Nach der Bluete.", role_name="Gärtnerin")
+    assert queue.get_task(db, tid)["role_name"] == "Gärtnerin"
+
+
+def test_unbekannte_rolle_aendert_nichts(tools, db):
+    """Ein Tippfehler soll auffallen, nicht still auf die Standardstimme fallen."""
+    tid = queue.add_task(db, source="claude", agent_type="research",
+                         description="x", deliver_via="callback")
+    tools.claim_task()
+    out = tools.complete_task(task_id=tid, result="y", role_name="Gaertnerin")
+    assert "keine bekannte Figur" in out
+    assert queue.get_task(db, tid)["status"] == "running"

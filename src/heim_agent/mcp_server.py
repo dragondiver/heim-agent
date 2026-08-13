@@ -24,6 +24,22 @@ mcp = MCPServer("agent-tasks")
 # statt zu raten.
 ZUSTELLWEGE = {"email", "callback"}
 
+# Wer im Haus Post bekommen kann. Die Adressen stehen in der .env
+# (NOTIFY_EMAIL_FLORIAN, NOTIFY_EMAIL_KARIN) — hier stehen nur die Namen,
+# damit keine Mailadresse in einer Werkzeugbeschreibung landet und von dort
+# irgendwann in einer Antwort auftaucht.
+PERSONEN = {"florian", "karin"}
+
+# Die Figuren aus telefon-ai (roles.py). Doppelt gefuehrt, weil die beiden
+# Repos nichts voneinander wissen — dafuer weist der Server einen Tippfehler
+# sofort ab, statt dass das Telefon spaeter stumm auf die Standardstimme
+# zurueckfaellt.
+ROLLEN = {
+    "Hamburger", "Schwabe", "Berlinerin", "Verrückter Professor", "Gärtnerin",
+    "Französischer Koch", "Tech-Enthusiast", "Java-Entwickler aus Indien",
+    "Künstliche Intelligenz",
+}
+
 
 def _connect() -> psycopg.Connection:
     return psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
@@ -33,6 +49,7 @@ def _connect() -> psycopg.Connection:
 def add_task(
     description: str,
     deliver_via: str,
+    deliver_to: str = "",
     agent_type: str = "research",
     scheduled_for: str = "",
 ) -> str:
@@ -45,6 +62,11 @@ def add_task(
     Gespraech hervorgeht — rate nicht. Die Aufgabe wird spaeter und
     unbeaufsichtigt bearbeitet; wer dann nicht weiss, wohin die Antwort soll,
     legt sie in der Datenbank ab, wo sie niemand liest.
+
+    deliver_to: WER es bekommt. Bei deliver_via="email" Pflicht: "florian",
+    "karin" oder eine Mailadresse. FRAG NACH, wenn es nicht aus dem Gespraech
+    hervorgeht. Bei "callback" bleibt es leer — es klingelt das Telefon im
+    Flur, das steht niemandem einzeln zu.
 
     agent_type: research | reminder | booking | other.
 
@@ -60,6 +82,22 @@ def add_task(
             f"Moeglich sind: {', '.join(sorted(ZUSTELLWEGE))}. "
             "Frag nach, wenn du es nicht weisst."
         )
+    ziel = deliver_to.strip()
+    if deliver_via == "email":
+        if not ziel:
+            return (
+                "Fuer eine Mail fehlt der Empfaenger — nichts angelegt. "
+                f"Moeglich: {', '.join(sorted(PERSONEN))} oder eine "
+                "Mailadresse. Frag nach, an wen es gehen soll."
+            )
+        if "@" not in ziel and ziel.lower() not in PERSONEN:
+            return (
+                f"'{ziel}' kenne ich nicht — nichts angelegt. Moeglich: "
+                f"{', '.join(sorted(PERSONEN))} oder eine Mailadresse."
+            )
+        ziel = ziel if "@" in ziel else ziel.lower()
+    else:
+        ziel = ""
     try:
         termin = datetime.fromisoformat(scheduled_for) if scheduled_for else None
     except ValueError:
@@ -75,6 +113,7 @@ def add_task(
             agent_type=agent_type,
             description=description,
             deliver_via=deliver_via,
+            deliver_to=ziel or None,
             scheduled_for=termin,
         )
     finally:
@@ -137,20 +176,38 @@ def claim_task() -> str:
 
 
 @mcp.tool()
-def complete_task(task_id: int, result: str) -> str:
+def complete_task(task_id: int, result: str, role_name: str = "") -> str:
     """Das Ergebnis eines Agent-Tasks zurueckschreiben und ihn abschliessen.
 
     Nur moeglich fuer eine Aufgabe, die du zuvor mit claim_task uebernommen
     hast — eine ID aus list_tasks reicht nicht. Nenne im Ergebnis die Quellen
     (URLs). Hat die Recherche nichts ergeben, schreib das ehrlich hin — eine
     belegte Fehlanzeige ist brauchbar, eine plausible Erfindung nicht.
+
+    role_name: WER es am Telefon vorliest, wenn zurueckgerufen wird. Waehl
+    die Figur, die zum Inhalt passt — das ist eine inhaltliche Entscheidung,
+    du hast das Ergebnis gerade gelesen:
+
+      Gärtnerin ............... Pflanzen, Garten, Wetter, Jahreszeiten
+      Französischer Koch ...... Essen, Rezepte, Einkauf, Restaurants
+      Java-Entwickler aus Indien / Tech-Enthusiast ... Technik, Software
+      Verrückter Professor .... Wissenschaft, Zahlen, Erklaerbaeres
+      Hamburger / Schwabe / Berlinerin ... Regionales, Alltag, Wege
+      Künstliche Intelligenz .. alles andere; leer lassen wirkt genauso
+
+    Bei Zweifel leer lassen. Eine unpassende Figur ist schlimmer als keine.
     """
+    if role_name and role_name not in ROLLEN:
+        return (
+            f"'{role_name}' ist keine bekannte Figur — nichts geaendert. "
+            f"Moeglich: {', '.join(sorted(ROLLEN))}. Oder leer lassen."
+        )
     conn = _connect()
     try:
         t = queue.get_task(conn, task_id)
         if t is None:
             return f"Aufgabe #{task_id} gibt es nicht."
-        if not queue.complete_task(conn, task_id, result):
+        if not queue.complete_task(conn, task_id, result, role_name or None):
             return (
                 f"Aufgabe #{task_id} steht auf '{t['status']}', nicht auf "
                 "'running' — nicht abgeschlossen. Nimm sie erst mit "

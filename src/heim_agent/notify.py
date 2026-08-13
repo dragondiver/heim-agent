@@ -25,7 +25,26 @@ DEFAULT_FROM = "Heim-Agent <noreply@mise-en-place.app>"
 USER_AGENT = "heim-agent/0.1"
 
 
-def send(subject: str, body: str) -> bool:
+def empfaenger(wunsch: str) -> str:
+    """Aus 'florian', 'karin' oder einer Adresse eine Mailadresse machen.
+
+    Namen stehen in der .env, nicht im Code — und schon gar nicht in einem
+    Prompt, aus dem sie irgendwann in einer Antwort auftauchen wuerden.
+    Unbekannter Name ohne @: leer, der Aufrufer meldet das.
+    """
+    if "@" in wunsch:
+        return wunsch.strip()
+    if wunsch:
+        aus_env = os.environ.get(f"NOTIFY_EMAIL_{wunsch.strip().upper()}", "")
+        if aus_env:
+            return aus_env
+        log.error("Unbekannter Empfaenger '%s' — NOTIFY_EMAIL_%s fehlt",
+                  wunsch, wunsch.strip().upper())
+        return ""
+    return os.environ.get("NOTIFY_EMAIL", "")
+
+
+def send(subject: str, body: str, an: str = "") -> bool:
     """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
     anhalten. Sie landet dann wenigstens im Log.
 
@@ -33,15 +52,15 @@ def send(subject: str, body: str) -> bool:
     sonst hakt er eine Aufgabe als zugestellt ab, die nie ankam.
     """
     key = os.environ.get("RESEND_API_KEY")
-    empfaenger = os.environ.get("NOTIFY_EMAIL")
-    if not key or not empfaenger:
+    ziel = empfaenger(an)
+    if not key or not ziel:
         log.warning("Resend nicht konfiguriert — nur im Log: %s | %s", subject, body[:200])
         return False
 
     daten = json.dumps(
         {
             "from": os.environ.get("NOTIFY_FROM", DEFAULT_FROM),
-            "to": [empfaenger],
+            "to": [ziel],
             "subject": f"[Heim-Agent] {subject}",
             "text": body,
         },

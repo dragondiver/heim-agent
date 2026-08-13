@@ -44,3 +44,8 @@ CREATE INDEX IF NOT EXISTS idx_tasks_deliver ON tasks(id)
 -- telefoniert wird. last_attempt_at haelt fest, wann zuletzt versucht wurde,
 -- damit die Abstaende wachsen koennen statt im Minutentakt zu haemmern.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
+
+-- Wer das Ergebnis am Telefon vorliest. Cowork waehlt beim Abschliessen die
+-- Figur, die zum Inhalt passt — die Gaertnerin fuer Lavendel, der
+-- Java-Entwickler fuer Technik. Leer heisst: die neutrale KI-Stimme.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS role_name TEXT;

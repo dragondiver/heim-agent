@@ -81,7 +81,9 @@ def claim_task(
     return row
 
 
-def complete_task(conn: psycopg.Connection, task_id: int, result: str) -> bool:
+def complete_task(
+    conn: psycopg.Connection, task_id: int, result: str, role_name: str | None = None
+) -> bool:
     """Nur eine uebernommene Aufgabe darf abgeschlossen werden.
 
     Ohne die Status-Bedingung liesse sich jede Aufgabe abhaken — auch eine,
@@ -89,9 +91,9 @@ def complete_task(conn: psycopg.Connection, task_id: int, result: str) -> bool:
     still verloren: als 'done' markiert, ohne je gelaufen zu sein.
     """
     cur = conn.execute(
-        "UPDATE tasks SET status='done', result=%s, finished_at=now() "
+        "UPDATE tasks SET status='done', result=%s, role_name=%s, finished_at=now() "
         "WHERE id=%s AND status='running'",
-        (result, task_id),
+        (result, role_name or None, task_id),
     )
     conn.commit()
     return cur.rowcount == 1
