@@ -17,7 +17,6 @@ import os
 import time
 from typing import Any, Callable
 
-import anthropic
 import psycopg
 from dotenv import load_dotenv
 
@@ -31,6 +30,27 @@ POLL_SECONDS = 60
 # wartet, hat dort niemand angefasst — erst dann lohnt der teure Weg.
 FALLBACK_AFTER_MINUTES = 30
 Notifier = Callable[[str, str], None]
+
+
+class LazyClient:
+    """Baut den Anthropic-Client erst beim ersten echten Zugriff.
+
+    Im Normalbetrieb stellt der Worker nur zu und ruft nie ein Modell auf.
+    Ihn trotzdem beim Start zu bauen hiess: ein API-Schluessel muss da sein
+    fuer etwas, das vielleicht nie passiert — und im Log stand Haiku, als
+    waere es der Bearbeiter. Ist es nicht, das ist Cowork.
+    """
+
+    def __init__(self) -> None:
+        self._client: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        if self._client is None:
+            import anthropic  # erst hier, damit der Start ihn nicht braucht
+
+            log.info("Baue Anthropic-Client — der Notnagel wird gebraucht")
+            self._client = anthropic.Anthropic()
+        return getattr(self._client, name)
 
 
 def _month_spend(conn: psycopg.Connection) -> float:
@@ -145,9 +165,10 @@ def main() -> None:
     model = os.environ.get("WORKER_MODEL", "claude-haiku-4-5")
     budget = float(os.environ.get("WORKER_MONTHLY_BUDGET_USD", "9.0"))
     url = os.environ["TASKS_DATABASE_URL"]
-    client = anthropic.Anthropic()
+    client = LazyClient()
     log.info(
-        "Worker startet: zustellen alle %ds, Notnagel nach %d min (model=%s, budget=%.2f$)",
+        "Worker startet: zustellen alle %ds. Bearbeitet wird in Cowork — "
+        "einspringen nur, wenn etwas laenger als %d min liegt (dann %s, Budget %.2f$)",
         POLL_SECONDS, FALLBACK_AFTER_MINUTES, model, budget,
     )
 

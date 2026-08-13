@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from heim_agent import queue
 from heim_agent.processor import ProcessResult
-from heim_agent.worker import FALLBACK_AFTER_MINUTES, run_once
+from heim_agent.worker import FALLBACK_AFTER_MINUTES, LazyClient, run_once
 
 
 def _task(db, desc="Fahrzeit?", **kw):
@@ -140,3 +142,21 @@ def test_mit_zustellwunsch_keine_doppelte_mail(db):
     ):
         run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify)
     assert not any("erledigt" in c[0][0] for c in notify.call_args_list)
+
+
+def test_client_wird_erst_bei_bedarf_gebaut(monkeypatch):
+    """Im Normalbetrieb ruft der Worker nie ein Modell auf — dann soll er
+    auch keinen Schluessel brauchen."""
+    gebaut = []
+    fake = type("FakeModul", (), {"Anthropic": lambda: gebaut.append(1) or "client"})
+    monkeypatch.setitem(__import__("sys").modules, "anthropic", fake)
+
+    lazy = LazyClient()
+    assert gebaut == []  # Anlegen allein baut nichts
+
+    with pytest.raises(AttributeError):
+        lazy.gibtsnicht
+    assert gebaut == [1]  # erst der Zugriff baut ihn, und nur einmal
+    with pytest.raises(AttributeError):
+        lazy.gibtsauchnicht
+    assert gebaut == [1]
