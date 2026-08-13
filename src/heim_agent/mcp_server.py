@@ -19,6 +19,11 @@ log = logging.getLogger("home-mcp")
 # nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
 mcp = MCPServer("agent-tasks")
 
+# Ohne Zustellweg landet ein Ergebnis nur in der Datenbank. Deshalb ist das
+# Feld beim Anlegen Pflicht — und wer die Wahl nicht kennt, soll fragen
+# statt zu raten.
+ZUSTELLWEGE = {"email", "callback"}
+
 
 def _connect() -> psycopg.Connection:
     return psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
@@ -26,11 +31,20 @@ def _connect() -> psycopg.Connection:
 
 @mcp.tool()
 def add_task(
-    description: str, agent_type: str = "research", scheduled_for: str = ""
+    description: str,
+    deliver_via: str,
+    agent_type: str = "research",
+    scheduled_for: str = "",
 ) -> str:
     """Einen Agent-Task anlegen — eine Aufgabe, die der Heim-Agent spaeter
     unbeaufsichtigt recherchiert und beantwortet (Fahrzeiten, Preise,
     Oeffnungszeiten, wiederkehrende Zusammenfassungen).
+
+    deliver_via: WOHIN das Ergebnis geht, "email" oder "callback" (Telefon
+    klingelt und liest vor). Pflichtangabe. FRAG NACH, wenn es nicht aus dem
+    Gespraech hervorgeht — rate nicht. Die Aufgabe wird spaeter und
+    unbeaufsichtigt bearbeitet; wer dann nicht weiss, wohin die Antwort soll,
+    legt sie in der Datenbank ab, wo sie niemand liest.
 
     agent_type: research | reminder | booking | other.
 
@@ -40,6 +54,12 @@ def add_task(
     eine Wochenaufgabe nach ihrem ersten Durchlauf.
     """
     log.info("add_task: %s", description[:80])
+    if deliver_via not in ZUSTELLWEGE:
+        return (
+            f"'{deliver_via}' ist kein Zustellweg — nichts angelegt. "
+            f"Moeglich sind: {', '.join(sorted(ZUSTELLWEGE))}. "
+            "Frag nach, wenn du es nicht weisst."
+        )
     try:
         termin = datetime.fromisoformat(scheduled_for) if scheduled_for else None
     except ValueError:
@@ -54,6 +74,7 @@ def add_task(
             source="claude",
             agent_type=agent_type,
             description=description,
+            deliver_via=deliver_via,
             scheduled_for=termin,
         )
     finally:

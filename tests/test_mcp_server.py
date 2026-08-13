@@ -22,7 +22,7 @@ def tools(db, monkeypatch):
 
 
 def test_add_und_list(tools, db):
-    out = tools.add_task(description="Wetter morgen?", agent_type="research")
+    out = tools.add_task(description="Wetter morgen?", agent_type="research", deliver_via="email")
     assert "angelegt" in out
     assert "Wetter morgen?" in tools.list_tasks()
     # wirklich in der Datenbank gelandet, nicht nur im Rueckgabetext
@@ -30,7 +30,7 @@ def test_add_und_list(tools, db):
 
 
 def test_list_filtert_nach_status(tools, db):
-    tools.add_task(description="offen")
+    tools.add_task(description="offen", deliver_via="email")
     erledigt = queue.add_task(db, source="claude", agent_type="research", description="fertig")
     queue.claim_task(db)
     queue.claim_task(db)
@@ -105,12 +105,25 @@ def test_list_zeigt_faelligkeit(tools, db):
 
 
 def test_add_task_mit_termin(tools, db):
-    tools.add_task(description="Wochenrueckblick", scheduled_for="2026-08-17T05:00:00+00:00")
+    tools.add_task(description="Wochenrueckblick", deliver_via="email",
+                   scheduled_for="2026-08-17T05:00:00+00:00")
     assert queue.claim_task(db) is None  # noch nicht faellig
     assert "faellig 2026-08-17 05:00" in tools.list_tasks()
 
 
 def test_add_task_mit_kaputtem_termin_legt_nichts_an(tools, db):
-    out = tools.add_task(description="egal", scheduled_for="naechsten Montag")
+    out = tools.add_task(description="egal", deliver_via="email", scheduled_for="naechsten Montag")
     assert "kein gueltiger" in out
+    assert queue.list_tasks(db) == []
+
+
+def test_add_task_setzt_zustellweg(tools, db):
+    tools.add_task(description="Wetter?", deliver_via="callback")
+    assert queue.list_tasks(db)[0]["deliver_via"] == "callback"
+
+
+def test_add_task_lehnt_unbekannten_zustellweg_ab(tools, db):
+    """Lieber nichts anlegen als eine Aufgabe, deren Antwort nirgends hingeht."""
+    out = tools.add_task(description="Wetter?", deliver_via="brieftaube")
+    assert "kein Zustellweg" in out
     assert queue.list_tasks(db) == []
