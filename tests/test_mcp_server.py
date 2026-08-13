@@ -127,3 +127,10 @@ def test_add_task_lehnt_unbekannten_zustellweg_ab(tools, db):
     out = tools.add_task(description="Wetter?", deliver_via="brieftaube")
     assert "kein Zustellweg" in out
     assert queue.list_tasks(db) == []
+
+
+def test_claim_nennt_den_zustellweg(tools, db):
+    """Sonst kann eine Wiederholung ihren Kanal nicht uebernehmen."""
+    queue.add_task(db, source="telefon-ki", agent_type="research",
+                   description="jeden Montag", deliver_via="callback")
+    assert '"deliver_via": "callback"' in tools.claim_task()

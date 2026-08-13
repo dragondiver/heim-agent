@@ -127,6 +127,9 @@ def claim_task() -> str:
             "agent_type": t["agent_type"],
             "description": t["description"],
             "source": t["source"],
+            # Muss mit heraus: eine Wiederholung soll auf demselben Weg
+            # zugestellt werden wie ihr Vorgaenger.
+            "deliver_via": t["deliver_via"],
         },
         ensure_ascii=False,
         default=str,
