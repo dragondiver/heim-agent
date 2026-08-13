@@ -6,7 +6,7 @@ Gedacht fuer die Frage "was sieht claude.ai eigentlich?". Am 13.08. meldete
 Cowork, ein Parameter existiere nicht — die Dateien sagten das Gegenteil,
 und erst diese Abfrage zeigte, dass der Server ihn sehr wohl ausliefert.
 Dateien anzuschauen beantwortet die Frage nicht; der laufende Prozess schon.
-""")
+"""
 import json
 import os
 import urllib.request
@@ -50,7 +50,13 @@ ruf("notifications/initialized", sitzung=sid, ist_notiz=True)
 _, roh = ruf("tools/list", sitzung=sid)
 for w in nutzlast(roh)["result"]["tools"]:
     schema = w.get("inputSchema", {})
-    felder = list(schema.get("properties", {}))
+    eigenschaften = schema.get("properties", {})
     pflicht = schema.get("required", [])
-    print(f"{w['name']}: {felder}  Pflicht={pflicht}  "
-          f"(Beschreibung {len(w['description'])} Zeichen)")
+    print(f"{w['name']}  (Beschreibung {len(w['description'])} Zeichen)")
+    for feld, angaben in eigenschaften.items():
+        marke = "Pflicht" if feld in pflicht else "optional"
+        # Geschlossene Wertelisten stehen als enum im Schema — nur so sieht
+        # der Aufrufer sie, statt sie aus der Beschreibung lesen zu muessen.
+        werte = angaben.get("enum")
+        zusatz = f"  = {werte}" if werte else ""
+        print(f"    {feld} ({angaben.get('type', '?')}, {marke}){zusatz}")
