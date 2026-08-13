@@ -100,6 +100,10 @@ def test_rueckruf_ruft_telefon_ki(db, monkeypatch, mails):
     assert deliver.deliver_pending(db) == 1
     assert gesendet["body"]["task_id"] == task_id
     assert "Zwei Stunden" in gesendet["body"]["result"]
+    # Ohne die Figur liest immer dieselbe Stimme vor. Genau das ist am
+    # 13.08. passiert: die Spalte war da, das Werkzeug bot sie an, nur der
+    # Zusteller schickte sie nicht mit.
+    assert "role_name" in gesendet["body"]
     assert gesendet["token"] == "geheim"
     assert mails == []  # kein Umweg ueber Mail, wenn der Rueckruf klappt
 
@@ -168,3 +172,32 @@ def test_mail_bleibt_bei_drei_versuchen(db, mails):
     for _ in range(6):
         deliver.deliver_pending(db)
     assert len(mails) == deliver.MAX_ATTEMPTS
+
+
+def test_figur_geht_mit_dem_rueckruf_raus(db, monkeypatch, mails):
+    gesendet = {}
+
+    class FakeAntwort:
+        status = 202
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        gesendet["body"] = json.loads(req.data)
+        return FakeAntwort()
+
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
+    monkeypatch.setattr(deliver.urllib.request, "urlopen", fake_urlopen)
+
+    task_id = queue.add_task(db, source="claude", agent_type="research",
+                             description="Pflanzen fuer den Vorgarten?",
+                             deliver_via="callback")
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Lavendel, Salbei, Thymian.", "Gärtnerin")
+
+    assert deliver.deliver_pending(db) == 1
+    assert gesendet["body"]["role_name"] == "Gärtnerin"

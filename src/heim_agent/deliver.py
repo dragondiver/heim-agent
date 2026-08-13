@@ -103,6 +103,8 @@ def _ring(task: dict[str, Any]) -> bool:
             "agent_type": task["agent_type"],
             "description": task["description"],
             "result": task["result"],
+            # Wer vorliest. Leer heisst: die neutrale KI-Stimme.
+            "role_name": task["role_name"] or "",
         },
         ensure_ascii=False,
     ).encode()
