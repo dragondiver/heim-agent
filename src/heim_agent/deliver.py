@@ -64,11 +64,7 @@ def _ring(task: dict[str, Any]) -> bool:
 
     Bewusst ohne zusätzliche Abhängigkeit — ein POST braucht kein httpx.
     """
-    url = os.environ.get("CALLBACK_URL")
-    if not url:
-        log.warning("CALLBACK_URL nicht gesetzt — Rückruf für #%s nicht möglich", task["id"])
-        return False
-
+    url = os.environ["CALLBACK_URL"]
     daten = json.dumps(
         {
             "task_id": task["id"],
@@ -78,7 +74,7 @@ def _ring(task: dict[str, Any]) -> bool:
         },
         ensure_ascii=False,
     ).encode()
-    kopf = {"Content-Type": "application/json"}
+    kopf = {"Content-Type": "application/json", "User-Agent": notify.USER_AGENT}
     token = os.environ.get("CALLBACK_TOKEN")
     if token:
         kopf["X-Agent-Token"] = token
@@ -92,17 +88,28 @@ def _ring(task: dict[str, Any]) -> bool:
         return False
 
 
-def _mail(task: dict[str, Any]) -> bool:
+def _mail(task: dict[str, Any], hinweis: str = "") -> bool:
+    kopfzeile = f"{hinweis}\n\n" if hinweis else ""
     return notify.send(
         f"Aufgabe #{task['id']} erledigt",
-        f"{task['description']}\n\nErgebnis:\n{task['result']}",
+        f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}",
     )
 
 
 def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
     """Einen Weg versuchen. Rückgabe: ist es raus?"""
     weg = task["deliver_via"]
-    if weg == "callback":
+    if weg == "callback" and not os.environ.get("CALLBACK_URL"):
+        # Ein fehlendes Ziel ist kein Fehlversuch, sondern ein Dauerzustand.
+        # Dreimal dagegenzulaufen verzoegert die Zustellung nur um Minuten
+        # und endet ohnehin bei der Mail. Also gleich die Mail — und der
+        # Hinweis darin sagt, dass es eigentlich ein Rueckruf sein sollte.
+        geschafft = _mail(
+            task,
+            "Hinweis: Gewuenscht war ein Rueckruf aufs Telefon. "
+            "CALLBACK_URL ist nicht gesetzt, deshalb kommt das Ergebnis per Mail.",
+        )
+    elif weg == "callback":
         geschafft = _ring(task)
     elif weg == "email":
         geschafft = _mail(task)
@@ -121,7 +128,11 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
     if versuche >= MAX_ATTEMPTS and weg != "email":
         # Letzte Rettung: Wenn der Rückruf nicht klappt, ist eine Mail besser
         # als ein Ergebnis, das niemand je sieht.
-        if _mail(task):
+        if _mail(
+            task,
+            f"Hinweis: Der Rueckruf aufs Telefon ist {versuche}-mal "
+            "gescheitert, deshalb kommt das Ergebnis per Mail.",
+        ):
             _mark_delivered(conn, task["id"])
             log.info("#%s nach %d Fehlversuchen per Mail zugestellt", task["id"], versuche)
             return True

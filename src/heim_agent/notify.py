@@ -18,6 +18,12 @@ log = logging.getLogger("notify")
 API = "https://api.resend.com/emails"
 DEFAULT_FROM = "Heim-Agent <noreply@mise-en-place.app>"
 
+# Resend steht hinter Cloudflare, und Cloudflare sperrt die Standardkennung
+# von urllib pauschal aus: HTTP 403 mit "error code: 1010". Der Fehler sieht
+# nach einem ungueltigen Schluessel aus, ist aber keiner — eine eigene
+# Kennung genuegt.
+USER_AGENT = "heim-agent/0.1"
+
 
 def send(subject: str, body: str) -> bool:
     """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
@@ -44,7 +50,11 @@ def send(subject: str, body: str) -> bool:
     req = urllib.request.Request(
         API,
         data=daten,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        },
         method="POST",
     )
     try:

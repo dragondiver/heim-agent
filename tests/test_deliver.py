@@ -1,4 +1,5 @@
 import json
+import urllib.error
 
 import pytest
 
@@ -103,9 +104,23 @@ def test_rueckruf_ruft_telefon_ki(db, monkeypatch, mails):
     assert mails == []  # kein Umweg ueber Mail, wenn der Rueckruf klappt
 
 
+def test_ohne_callback_url_sofort_per_mail(db, monkeypatch, mails):
+    """Ein fehlendes Ziel ist kein Fehlversuch — dreimal warten hilft niemandem."""
+    monkeypatch.delenv("CALLBACK_URL", raising=False)
+    task_id = _fertig(db, deliver_via="callback")
+    assert deliver.deliver_pending(db) == 1
+    assert "Zwei Stunden" in mails[0][1]
+    assert "Rueckruf" in mails[0][1]  # der Umweg steht in der Mail
+    assert queue.get_task(db, task_id)["delivered_at"] is not None
+
+
 def test_rueckruf_faellt_nach_fehlversuchen_auf_mail_zurueck(db, monkeypatch, mails):
     """Ein Ergebnis, das niemand sieht, ist schlimmer als der falsche Kanal."""
-    monkeypatch.delenv("CALLBACK_URL", raising=False)
+    def kaputt(req, timeout=None):
+        raise urllib.error.URLError("Telefon aus")
+
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/api/agent/callback")
+    monkeypatch.setattr(deliver.urllib.request, "urlopen", kaputt)
     _fertig(db, deliver_via="callback")
     for _ in range(deliver.MAX_ATTEMPTS):
         deliver.deliver_pending(db)
