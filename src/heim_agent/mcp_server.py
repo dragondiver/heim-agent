@@ -184,26 +184,14 @@ def complete_task(task_id: int, result: str, role_name: str = "") -> str:
     (URLs). Hat die Recherche nichts ergeben, schreib das ehrlich hin — eine
     belegte Fehlanzeige ist brauchbar, eine plausible Erfindung nicht.
 
-    role_name: WER es am Telefon vorliest, wenn zurueckgerufen wird. Waehl
-    die Figur, die zum Thema passt — das ist eine inhaltliche Entscheidung,
-    du hast das Ergebnis gerade gelesen:
-
-      Hamburger ............... Wetter, Klima, Wirtschaft
-      Schwabe ................. Grossraum Stuttgart und Baden-Wuerttemberg,
-                                auch Kultur dort
-      Berlinerin .............. Kultur, Wirtschaft, Politik (ueberregional)
-      Verrückter Professor .... Wissenschaft, Geschichte, Erklaerbaeres
-      Gärtnerin ............... Pflanzen, Garten, rund ums und im Haus
-      Französischer Koch ...... Essen, Trinken, Rezepte, Lebensart, Urlaub
-                                (nicht nur Frankreich)
-      Tech-Enthusiast ......... Technik, Computer, Programmieren
-      Künstliche Intelligenz .. alles andere; leer lassen wirkt genauso
-
-    Ueberschneiden sich zwei, entscheidet der oertliche Bezug: eine
-    Ausstellung in Stuttgart nimmt der Schwabe, eine in Hamburg oder
-    ueberregional die Berlinerin.
-
-    Bei Zweifel leer lassen. Eine unpassende Figur ist schlimmer als keine.
+    role_name: WER es am Telefon vorliest. Waehl die Figur zum Thema —
+    Hamburger (Wetter, Klima, Wirtschaft), Schwabe (Stuttgart und
+    Baden-Wuerttemberg, auch Kultur dort), Berlinerin (Kultur, Wirtschaft,
+    Politik ueberregional), Verrückter Professor (Wissenschaft, Geschichte),
+    Gärtnerin (Pflanzen, Garten, Haus), Französischer Koch (Essen, Trinken,
+    Rezepte, Urlaub), Tech-Enthusiast (Technik, Computer, Programmieren),
+    Künstliche Intelligenz (alles andere). Bei oertlichem Bezug entscheidet
+    der Ort. Im Zweifel leer lassen.
     """
     if role_name and role_name not in ROLLEN:
         return (
