@@ -10,6 +10,7 @@ ankommt, bleibt als unzugestellt sichtbar, statt als erledigt zu gelten.
 import json
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 from typing import Any
@@ -21,16 +22,45 @@ from heim_agent import notify
 
 log = logging.getLogger("deliver")
 
-# Nach so vielen vergeblichen Versuchen hört der Worker auf. Ein Telefon, das
-# dreimal nicht erreichbar war, ist keine Netzstörung mehr, sondern aus — und
-# ein Zusteller, der ewig weiterprobiert, füllt nur das Log.
+# Nach so vielen vergeblichen Versuchen hört der Worker auf. Ein Zusteller,
+# der ewig weiterprobiert, füllt nur das Log.
 MAX_ATTEMPTS = 3
+
+# Ein Rückruf bekommt mehr Geduld als eine Mail, und zwar aus einem Grund:
+# "besetzt" heißt hier, dass Florian gerade telefoniert. Das dauert Minuten,
+# nicht Sekunden. Mit den Wartezeiten unten erstreckt sich der Versuch über
+# eine gute Viertelstunde — lang genug für ein normales Gespräch, danach
+# kommt das Ergebnis per Mail.
+CALLBACK_ATTEMPTS = 5
+CALLBACK_WAIT_MINUTES = [0, 1, 2, 4, 8]
+
+
+def _grenze(weg: str) -> int:
+    return CALLBACK_ATTEMPTS if weg == "callback" else MAX_ATTEMPTS
+
+
+def _faellig(task: dict[str, Any], jetzt: datetime) -> bool:
+    """Ist dieser Zustellversuch jetzt dran?
+
+    Die Wartezeit steht in Python statt in SQL, weil sie vom Kanal und von
+    der Anzahl bisheriger Versuche abhängt — als CASE-Ausdruck wäre das
+    dreimal so lang und halb so lesbar.
+    """
+    versuche = task["delivery_attempts"]
+    if versuche >= _grenze(task["deliver_via"]):
+        return False
+    if versuche == 0 or task["last_attempt_at"] is None:
+        return True
+    if task["deliver_via"] != "callback":
+        return True
+    warte = CALLBACK_WAIT_MINUTES[min(versuche, len(CALLBACK_WAIT_MINUTES) - 1)]
+    return task["last_attempt_at"] <= jetzt - timedelta(minutes=warte)
 
 
 def pending(conn: psycopg.Connection, limit: int = 20) -> list[dict[str, Any]]:
-    """Fertige Aufgaben mit Zustellwunsch, die noch nicht raus sind."""
+    """Fertige Aufgaben mit Zustellwunsch, die jetzt an der Reihe sind."""
     with conn.cursor(row_factory=dict_row) as cur:
-        return cur.execute(
+        rows = cur.execute(
             """
             SELECT * FROM tasks
             WHERE status = 'done'
@@ -40,8 +70,10 @@ def pending(conn: psycopg.Connection, limit: int = 20) -> list[dict[str, Any]]:
             ORDER BY id
             LIMIT %s
             """,
-            (MAX_ATTEMPTS, limit),
+            (max(MAX_ATTEMPTS, CALLBACK_ATTEMPTS), limit),
         ).fetchall()
+    jetzt = datetime.now(timezone.utc)
+    return [r for r in rows if _faellig(r, jetzt)]
 
 
 def _mark_delivered(conn: psycopg.Connection, task_id: int) -> None:
@@ -51,8 +83,8 @@ def _mark_delivered(conn: psycopg.Connection, task_id: int) -> None:
 
 def _count_attempt(conn: psycopg.Connection, task_id: int) -> int:
     row = conn.execute(
-        "UPDATE tasks SET delivery_attempts = delivery_attempts + 1 "
-        "WHERE id = %s RETURNING delivery_attempts",
+        "UPDATE tasks SET delivery_attempts = delivery_attempts + 1, "
+        "last_attempt_at = now() WHERE id = %s RETURNING delivery_attempts",
         (task_id,),
     ).fetchone()
     conn.commit()
@@ -125,7 +157,7 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
         return True
 
     versuche = _count_attempt(conn, task["id"])
-    if versuche >= MAX_ATTEMPTS and weg != "email":
+    if versuche >= _grenze(weg) and weg != "email":
         # Letzte Rettung: Wenn der Rückruf nicht klappt, ist eine Mail besser
         # als ein Ergebnis, das niemand je sieht.
         if _mail(
@@ -136,7 +168,7 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
             _mark_delivered(conn, task["id"])
             log.info("#%s nach %d Fehlversuchen per Mail zugestellt", task["id"], versuche)
             return True
-    if versuche >= MAX_ATTEMPTS:
+    if versuche >= _grenze(weg):
         log.error("#%s nach %d Versuchen nicht zustellbar", task["id"], versuche)
     return False
 

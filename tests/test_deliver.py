@@ -126,3 +126,59 @@ def test_rueckruf_faellt_nach_fehlversuchen_auf_mail_zurueck(db, monkeypatch, ma
         deliver.deliver_pending(db)
     assert len(mails) == 1
     assert "Zwei Stunden" in mails[0][1]
+
+
+def _altern(db, task_id, minuten):
+    db.execute(
+        "UPDATE tasks SET last_attempt_at = now() - make_interval(mins => %s) WHERE id = %s",
+        (minuten, task_id),
+    )
+    db.commit()
+
+
+def test_rueckruf_wartet_zwischen_versuchen(db, monkeypatch, mails):
+    """Sofort wieder anzurufen hilft nicht — der Anrufer telefoniert ja noch."""
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
+    monkeypatch.setattr(
+        deliver.urllib.request, "urlopen",
+        lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.URLError("besetzt")),
+    )
+    task_id = _fertig(db, deliver_via="callback")
+
+    deliver.deliver_pending(db)  # erster Versuch, scheitert
+    assert queue.get_task(db, task_id)["delivery_attempts"] == 1
+    deliver.deliver_pending(db)  # sofort danach: noch nicht dran
+    assert queue.get_task(db, task_id)["delivery_attempts"] == 1
+
+    _altern(db, task_id, deliver.CALLBACK_WAIT_MINUTES[1] + 1)
+    deliver.deliver_pending(db)  # nach der Wartezeit wieder
+    assert queue.get_task(db, task_id)["delivery_attempts"] == 2
+
+
+def test_rueckruf_haelt_eine_viertelstunde_durch(db, monkeypatch, mails):
+    """Ein normales Telefonat soll den Rückruf nicht auf Mail werfen."""
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
+    monkeypatch.setattr(
+        deliver.urllib.request, "urlopen",
+        lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.URLError("besetzt")),
+    )
+    task_id = _fertig(db, deliver_via="callback")
+
+    for _ in range(deliver.CALLBACK_ATTEMPTS):
+        deliver.deliver_pending(db)
+        _altern(db, task_id, 60)  # genug Abstand für den nächsten Versuch
+
+    t = queue.get_task(db, task_id)
+    assert t["delivery_attempts"] == deliver.CALLBACK_ATTEMPTS
+    assert t["delivered_at"] is not None  # zuletzt doch angekommen …
+    assert len(mails) == 1 and "gescheitert" in mails[0][1]  # … per Mail
+    assert sum(deliver.CALLBACK_WAIT_MINUTES) >= 15
+
+
+def test_mail_bleibt_bei_drei_versuchen(db, mails):
+    """Für Mail gilt die kurze Grenze — da wartet niemand auf ein Gespräch."""
+    mails.ok = False
+    _fertig(db, deliver_via="email")
+    for _ in range(6):
+        deliver.deliver_pending(db)
+    assert len(mails) == deliver.MAX_ATTEMPTS

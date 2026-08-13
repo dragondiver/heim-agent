@@ -39,3 +39,8 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS delivery_attempts INT NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_tasks_deliver ON tasks(id)
   WHERE status = 'done' AND deliver_via IS NOT NULL AND delivered_at IS NULL;
+
+-- Rueckrufe bekommen mehr Geduld als Mails: 'besetzt' heisst, dass gerade
+-- telefoniert wird. last_attempt_at haelt fest, wann zuletzt versucht wurde,
+-- damit die Abstaende wachsen koennen statt im Minutentakt zu haemmern.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
