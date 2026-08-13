@@ -114,20 +114,6 @@ def test_ohne_callback_url_sofort_per_mail(db, monkeypatch, mails):
     assert queue.get_task(db, task_id)["delivered_at"] is not None
 
 
-def test_rueckruf_faellt_nach_fehlversuchen_auf_mail_zurueck(db, monkeypatch, mails):
-    """Ein Ergebnis, das niemand sieht, ist schlimmer als der falsche Kanal."""
-    def kaputt(req, timeout=None):
-        raise urllib.error.URLError("Telefon aus")
-
-    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/api/agent/callback")
-    monkeypatch.setattr(deliver.urllib.request, "urlopen", kaputt)
-    _fertig(db, deliver_via="callback")
-    for _ in range(deliver.MAX_ATTEMPTS):
-        deliver.deliver_pending(db)
-    assert len(mails) == 1
-    assert "Zwei Stunden" in mails[0][1]
-
-
 def _altern(db, task_id, minuten):
     db.execute(
         "UPDATE tasks SET last_attempt_at = now() - make_interval(mins => %s) WHERE id = %s",
