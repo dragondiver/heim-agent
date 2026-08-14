@@ -1,7 +1,16 @@
 [Unit]
 Description=Heim-Agent Watchdog (einmaliger Check)
+# Wer bewacht den Waechter? Am 14.08. starb er fuenfmal hintereinander mit
+# Exit 2 — ein Syntaxfehler beim Lesen der .env, vor jeder Pruefung, ohne
+# einen Ton. Eine Stunde lang war der Connector unerreichbar, und genau das
+# haette er melden sollen.
+OnFailure=heim-alarm@%n.service
 
 [Service]
 Type=oneshot
 User=florian
-ExecStart=/bin/bash /home/florian/heim-agent/deploy/watchdog.sh
+WorkingDirectory=/home/florian/heim-agent
+# Python statt bash: die alte Fassung las die .env mit `source`, und ein
+# Wert mit einem `<` darin legte sie lahm. python-dotenv kennt das Problem
+# nicht.
+ExecStart=/home/florian/heim-agent/.venv/bin/python -m heim_agent.watchdog

@@ -1,0 +1,203 @@
+"""Der Wächter — und die Lehre aus dem 14. August.
+
+An diesem Tag gab es fünf Fehler, und vier davon waren **stumm**: der
+Connector antwortete eine Stunde lang mit 404, der Wächter selbst war tot,
+ein Empfänger wurde verworfen, ein Rückruf galt als zugestellt, ohne dass
+ein Wort gesprochen wurde. Kein einziger davon hat sich gemeldet.
+
+Das Muster ist immer dasselbe: Das System meldet zuverlässig, wenn etwas
+**fehlschlägt**, und schweigt, wenn etwas **ausgelassen** wird. Ein
+Fehlschlag hat einen Fehlerpfad; eine Auslassung hat keinen.
+
+Deshalb prüft dieser Wächter nicht, ob etwas kaputtgeht, sondern ob etwas
+noch da ist:
+
+- schlägt der Puls des Workers noch? Er ist seit dem Routine-Trigger der
+  Taktgeber — steht er, passiert gar nichts mehr.
+- antwortet der MCP-Server auf seiner öffentlichen Adresse? Genau der war
+  heute früh eine Stunde lang unerreichbar.
+- liegt etwas Fertiges herum, das nie zugestellt wurde?
+
+Er ist bewusst Python und kein Shell-Skript mehr. Die alte Fassung las die
+`.env` mit `source`, und ein Wert mit einem `<` darin hat sie heute eine
+Stunde lang lahmgelegt — vor jeder Prüfung, ohne einen Ton.
+"""
+import json
+import logging
+import os
+import urllib.error
+import urllib.request
+from typing import Any
+
+import psycopg
+
+from heim_agent import deliver, notify, routine
+
+log = logging.getLogger("watchdog")
+
+# Der Worker schreibt jede Minute. Zehn Minuten Schweigen sind kein
+# Aussetzer mehr.
+PULS_MINUTEN = 10
+
+# Hoechstens eine Mail pro Stunde je Befund — ein Alarm, der im Minutentakt
+# schrillt, wird weggeklickt und fehlt dann, wenn er recht hat.
+STILLE_MINUTEN = 60
+
+
+def _puls(conn: psycopg.Connection) -> str | None:
+    row = conn.execute(
+        "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = 'worker'"
+    ).fetchone()
+    if row is None:
+        return ("Der Worker hat noch nie einen Puls geschrieben. Laeuft "
+                "heim-worker ueberhaupt?")
+    if row[0] > PULS_MINUTEN * 60:
+        return (
+            f"Der Worker schweigt seit {int(row[0] / 60)} Minuten.\n\n"
+            "Seit dem Routine-Trigger ist er der Taktgeber: Steht er, wird "
+            "keine Aufgabe mehr bearbeitet und nichts mehr zugestellt.\n\n"
+            "Pruefen: systemctl status heim-worker; journalctl -u heim-worker -n 50"
+        )
+    return None
+
+
+def _mcp() -> str | None:
+    """Antwortet der Connector auf der Adresse, die claude.ai kennt?
+
+    Am 14.08. war der geheime Pfad geaendert und der Dienst neu gestartet
+    worden, waehrend im Connector der alte stand. Jede Anfrage bekam 404 —
+    eine Stunde lang, ohne dass etwas davon irgendwo auftauchte.
+    """
+    host = os.environ.get("MCP_PUBLIC_HOST", "")
+    secret = os.environ.get("MCP_SECRET", "")
+    if not host or not secret:
+        return None  # nicht konfiguriert ist kein Ausfall
+    url = f"https://{host}/{secret}/mcp"
+    daten = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "watchdog", "version": "1"}},
+    }).encode()
+    req = urllib.request.Request(
+        url, data=daten, method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "User-Agent": notify.USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as antwort:
+            if 200 <= antwort.status < 300:
+                return None
+            grund = f"Antwort {antwort.status}"
+    except urllib.error.HTTPError as e:
+        grund = f"Antwort {e.code}"
+    except (urllib.error.URLError, OSError) as e:
+        grund = f"nicht erreichbar ({e})"
+
+    return (
+        f"Der MCP-Connector antwortet nicht wie erwartet: {grund}.\n\n"
+        "In claude.ai sieht das aus, als waere der Server tot. Haeufigste "
+        "Ursache: MCP_SECRET wurde geaendert, im Connector steht noch der "
+        "alte Pfad. Die richtige URL steht auf dem Pi:\n"
+        "  cd heim-agent && . ./.env && echo \"https://$MCP_PUBLIC_HOST/$MCP_SECRET/mcp\"\n\n"
+        "Pruefen: systemctl status home-mcp; tailscale funnel status"
+    )
+
+
+def _liegengeblieben(conn: psycopg.Connection) -> str | None:
+    """Fertige Ergebnisse, die nie angekommen sind.
+
+    Bisher schrieb der Zusteller nach dem letzten vergeblichen Versuch ein
+    ERROR ins Log und schwieg. Logs liest niemand.
+    """
+    grenze = max(deliver.MAX_ATTEMPTS, deliver.CALLBACK_ATTEMPTS)
+    rows = conn.execute(
+        """
+        SELECT id, description FROM tasks
+        WHERE status = 'done'
+          AND deliver_via IS NOT NULL
+          AND delivered_at IS NULL
+          AND delivery_attempts >= %s
+        ORDER BY id
+        """,
+        (grenze,),
+    ).fetchall()
+    if not rows:
+        return None
+    liste = "\n".join(f"  #{i}: {b[:70]}" for i, b in rows)
+    return (
+        f"{len(rows)} fertige(s) Ergebnis(se) sind nach allen Versuchen nicht "
+        f"zugestellt:\n\n{liste}\n\n"
+        "Sie stehen in der Datenbank und warten. Nach der Ursache sehen, dann "
+        "delivery_attempts zuruecksetzen."
+    )
+
+
+def _darf_melden(conn: psycopg.Connection, marke: str) -> bool:
+    row = conn.execute(
+        "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = %s",
+        (marke,),
+    ).fetchone()
+    if row is not None and row[0] < STILLE_MINUTEN * 60:
+        return False
+    conn.execute(
+        "INSERT INTO heartbeat (name, seen_at) VALUES (%s, now()) "
+        "ON CONFLICT (name) DO UPDATE SET seen_at = now()",
+        (marke,),
+    )
+    conn.commit()
+    return True
+
+
+def pruefe(conn: psycopg.Connection) -> list[tuple[str, str]]:
+    """Alle Pruefungen. Rueckgabe: (Marke, Befund) je Fund."""
+    befunde = []
+    for marke, pruefung in (
+        ("wd_puls", lambda: _puls(conn)),
+        ("wd_mcp", _mcp),
+        ("wd_liegengeblieben", lambda: _liegengeblieben(conn)),
+    ):
+        try:
+            text = pruefung()
+        except Exception as e:  # noqa: BLE001 — eine kaputte Pruefung darf die
+            # anderen nicht mitreissen. Genau das ist der Fehlermodus, den
+            # dieser Waechter ueberhaupt erst behandeln soll.
+            text = f"Die Pruefung '{marke}' ist selbst gescheitert: {type(e).__name__}: {e}"
+        if text:
+            befunde.append((marke, text))
+    return befunde
+
+
+def lauf(conn: psycopg.Connection, notifier: Any = None) -> int:
+    """Ein Durchgang. Rueckgabe: wie viele Befunde gemeldet wurden."""
+    melde = notifier or notify.send
+    gemeldet = 0
+    for marke, text in pruefe(conn):
+        log.warning("%s: %s", marke, text.splitlines()[0])
+        if _darf_melden(conn, marke):
+            melde(f"Waechter: {text.splitlines()[0]}", text)
+            gemeldet += 1
+    if not gemeldet:
+        log.info("Alles in Ordnung")
+    return gemeldet
+
+
+def main() -> None:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    # Nur damit klar ist, dass der Wert benutzt wird — der Trigger gehoert
+    # zur Kette, die hier ueberwacht wird.
+    if not routine.konfiguriert():
+        log.info("Hinweis: keine Routine konfiguriert")
+    with psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=15) as conn:
+        lauf(conn)
+
+
+if __name__ == "__main__":
+    main()

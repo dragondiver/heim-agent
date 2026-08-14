@@ -1,0 +1,12 @@
+[Unit]
+Description=Meldet, dass %i fehlgeschlagen ist
+
+# Angehaengt an OnFailure= einer anderen Einheit. Ohne das ist jede
+# Ueberwachung nur so verlaesslich wie die Annahme, dass sie ueberhaupt
+# laeuft — und diese Annahme war am 14.08. eine Stunde lang falsch.
+
+[Service]
+Type=oneshot
+User=florian
+WorkingDirectory=/home/florian/heim-agent
+ExecStart=/home/florian/heim-agent/.venv/bin/python -m heim_agent.alarm %i
