@@ -1,4 +1,34 @@
-# Offene Punkte — Stand 2026-08-13, mittags
+# Offene Punkte — Stand 2026-08-14, morgens
+
+## Vorfall am 14.08.: Connector nicht erreichbar
+
+Zwei unabhaengige Fehler, die sich gegenseitig verdeckt haben.
+
+1. `MCP_SECRET` auf dem Pi wurde geaendert und `home-mcp` um 08:00 neu
+   gestartet — im Connector auf claude.ai stand weiter der alte Pfad. Der
+   Dienst lief, der Funnel stand, jede Anfrage bekam 404. Von aussen sieht
+   das aus wie "Server tot".
+2. Der Watchdog, der so etwas melden soll, war selbst still: er liest die
+   `.env` mit `source`, und `NOTIFY_FROM` stand unquotiert mit einem `<`
+   darin. Fuer bash ist das eine Umleitung, das Skript brach vor jeder
+   Pruefung ab — alle zehn Minuten, ohne Alarm.
+
+Behoben: Werte in der `.env` gequotet, `MCP_SECRET` frisch gewuerfelt,
+Connector-URL neu eingetragen, `heim-worker` wieder `enable --now` (er war
+nur `disable`d, haette einen Neustart also nicht ueberlebt).
+
+### C9. Der Watchdog prueft den MCP-Server nicht
+
+Er kennt nur den Herzschlag des Workers. Genau der Dienst, an dem heute
+alles haengt, ist ungeprueft — ein POST auf die eigene oeffentliche URL mit
+Erwartung 200 waere der Test. Gehoert zusammen mit C8 in denselben Durchlauf.
+
+### C10. Niemand prueft den Waechter
+
+Der Watchdog kann fehlschlagen (heute: Exit 2) und niemand erfaehrt es.
+`systemd` kennt dafuer `OnFailure=` — eine Einheit, die bei Fehlschlag eine
+Mail schickt. Ohne das ist jede Watchdog-Erweiterung nur so verlaesslich wie
+die Annahme, dass er ueberhaupt laeuft.
 
 ## Erledigt am 13.08.
 
@@ -131,7 +161,13 @@ Blockiert C2.
 Erst nach E3. Umfang hängt vom gewählten Kanal ab; Mail ist der kleinste
 Schritt und nutzt `notify` mit.
 
-### E4. `heim-agent` auf GitHub?
+### E4 (erledigt am 13.08.). `heim-agent` auf GitHub?
+
+Privates Repo `dragondiver/heim-agent`, `main` gepusht. Das Deployment laeuft
+weiter per `rsync` aus dem Arbeitsverzeichnis — der Pi hat keinen Klon. Damit
+kann dort Code laufen, den es in keinem Commit gibt.
+
+Urspruengliche Fassung:
 
 Kein Git-Remote, Deployment läuft per `rsync`. Das Repo existiert nur auf
 dem Mac — kein Backup, keine Historie außerhalb. Für ein Repo mit
@@ -152,10 +188,10 @@ bestehenden OAuth-Server von mise-en-place mitbenutzen.
 wie oft. Eine Aufgabe, die jede Sitzung reißen lässt, käme ewig wieder.
 Bei aktuellem Volumen irrelevant.
 
-### C4. telefon-ai: Remote-Branches aufräumen
+### C4 (erledigt am 13.08.). telefon-ai: Remote-Branches aufräumen
 
-`feat/remote-task-queue` und `fix/realtime-sync-tool-handler` sind in `main`
-gelandet und können weg.
+`feat/remote-task-queue` und `fix/realtime-sync-tool-handler` waren in `main`
+enthalten (mit `git merge-base --is-ancestor` geprueft) und sind geloescht.
 
 ### E6. Home Assistant
 

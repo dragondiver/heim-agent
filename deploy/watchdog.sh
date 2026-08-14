@@ -12,6 +12,11 @@ if ! systemctl is-enabled --quiet heim-worker; then
 fi
 
 cd /home/florian/heim-agent
+# Achtung: bash liest die .env strenger als python-dotenv. Ein Wert mit
+# Sonderzeichen — etwa NOTIFY_FROM="Heim-Agent <adresse>" — bricht hier mit
+# "syntax error near unexpected token" ab, waehrend der Worker ihn klaglos
+# frisst. Am 14.08. lag der Watchdog deshalb eine Stunde still, ohne dass es
+# jemandem auffiel. Werte in der .env gehoeren in Anfuehrungszeichen.
 set -a; source .env; set +a
 
 STALE=$(.venv/bin/python - <<'PY'
