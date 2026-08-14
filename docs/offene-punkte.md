@@ -1,4 +1,4 @@
-# Offene Punkte — Stand 2026-08-14, morgens
+# Offene Punkte — Stand 2026-08-14, abends
 
 ## Vorfall am 14.08.: Connector nicht erreichbar
 
@@ -38,6 +38,49 @@ Nicht gebaut, bewusst: Signatur und Grussformel aus dem Antworttext
 schneiden. Ohne KI-Aufruf wird das nicht sauber ("Viele Gruesse" ist
 manchmal Signatur, manchmal der letzte Satz) — und wer den Text liest, ist
 ohnehin ein Modell. Cowork ueberliest das muehelos.
+
+### C13. Abgehoben ist nicht zugestellt (behoben)
+
+Am 14.08. um 16:36 klingelte das Telefon, Marlene meldete sich, fragte "Hast
+du 'nen Moment?" — und dann 57 Sekunden nichts. Das fertige Ergebnis (2435
+Zeichen, mit dem Hinweis, dass "Konwestsheim" wohl Kornwestheim heissen
+sollte) wurde nie vorgelesen. Trotzdem stand die Aufgabe danach auf
+zugestellt: der Zusteller sieht nur sein 202 vom Abheben.
+
+Damit gab es keinen zweiten Versuch und keinen Rueckfall auf Mail. Das
+Ergebnis war unerreichbar.
+
+Drei Aenderungen:
+
+1. **Der Zusteller hakt nicht mehr beim Klingeln ab.** 202 zaehlt einen
+   Versuch; `delivered_at` setzt telefon-ki, wenn nach der Begruessung
+   mindestens 200 Zeichen gesprochen wurden. Nur dort ist sichtbar, ob der
+   Text herauskam. Nach fuenf stummen Anrufen kommt die Mail.
+2. **Schweigt der Anrufer, wird trotzdem vorgelesen.** Nach zehn Sekunden
+   ohne erkennbare Antwort stupst das Telefon das Modell an, zweimal. Die
+   Rueckfrage ist eine Hoeflichkeit, das Ergebnis ist der Zweck.
+3. **Die Beschreibung wird nicht mehr woertlich vorgelesen.** "Es geht um
+   'ne Zugverbindung von Kornwestheim nach London fuer zwei Personen SUCHEN"
+   klingt nach abgelesenem Zettel.
+
+### C14. Doppelte response.create (behoben)
+
+Dreimal am 14.08. meldete der Server
+`conversation_already_has_active_response`. Nach jedem Werkzeugergebnis ging
+bedingungslos ein `response.create` raus, auch waehrend der Server schon
+antwortete. Im Gespraech mit Karin ergab das vier Antworten in sieben
+Sekunden, jede mit "Alles klar" davor — sie hat die Floskel bemerkt, die
+Ursache war das Dazwischenreden.
+
+Der Anstoss unterbleibt jetzt, solange eine Antwort laeuft.
+
+### C15. Der lokale Puffer kannte drei Methoden nicht (behoben)
+
+`TaskQueue` (SQLite) implementierte `nachtraeglich_per_mail`,
+`zustellung_aendern` und `als_zugestellt_melden` nicht — die Vorgaben im
+`Protocol` greifen nur bei ausdruecklicher Vererbung. Faellt Postgres beim
+Start aus und das Telefon nimmt den lokalen Puffer, warf ein Rueckruf einen
+`AttributeError`. Sie melden jetzt ehrlich `False`.
 
 ### C12. `deliver_to` wurde nie durchgereicht (behoben)
 
