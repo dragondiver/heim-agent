@@ -209,13 +209,15 @@
 
 <main>
   <header>
-    <p class="eyebrow">heim-agent · Stand 14. August 2026, mittags</p>
+    <p class="eyebrow">heim-agent · Stand 14. August 2026, nachmittags</p>
     <h1>Wege einer Aufgabe</h1>
     <p class="lede">
       Vom Eintrag in die Warteschlange bis dorthin, wo das Ergebnis ankommt.
       Zwei Zustellwege, ein gemeinsamer Anfang: <code>deliver_via</code>
       entscheidet erst ganz am Ende, wohin die Antwort geht — und
-      <code>deliver_to</code>, an wen.
+      <code>deliver_to</code>, an wen. Seit dem 14.08. hat der Mailweg eine
+      Fortsetzung: Wer auf ein Ergebnis antwortet, schickt die Aufgabe
+      ergänzt zurück in dieselbe Kette.
     </p>
   </header>
 
@@ -250,6 +252,7 @@ sequenceDiagram
     participant C as Cowork<br/>(claude.ai)
     participant W as Worker<br/>(raspi-agent)
     participant M as Resend
+    participant P as Postfach<br/>(IONOS)
 
     T->>Q: INSERT deliver_via='email'<br/>deliver_to='florian'
     Note right of Q: status = queued
@@ -284,6 +287,13 @@ sequenceDiagram
         W->>Q: delivery_attempts + 1
         Note right of Q: nach 3 Versuchen Ruhe —<br/>bleibt sichtbar unzugestellt
     end
+
+    opt Florian antwortet auf die Mail
+        W->>P: IMAP: Betreffzeilen (BODY.PEEK)
+        Note over W: Token im Betreff?<br/>sonst: nie gelesen
+        W->>Q: Folgeaufgabe, parent_task_id = 26
+        W->>C: Routine ausloesen
+    end
       </pre>
       <figcaption>src/heim_agent/deliver.py — pending() → deliver_one() → _mail() → notify.send()</figcaption>
     </figure>
@@ -308,6 +318,14 @@ sequenceDiagram
       <div class="note">
         <dt>Abgelaufener Token</dt>
         <dd>Der Schlüssel für die Routine ist ein <strong>OAuth-Token</strong>, und die laufen ab. Dann bleibt nichts liegen — es übernimmt der Notnagel oben, mit schwächeren Antworten und gegen das Budget. Ein stiller Fehler, der Rechnungen erzeugt: deshalb geht jeder Fehlschuss per Mail raus, höchstens einmal pro Stunde.</dd>
+      </div>
+      <div class="note">
+        <dt>Antworten</dt>
+        <dd>Der Betreff trägt einen Token — <code>[#26-f3a9c1x2ab]</code> —, die Mail eine <code>Reply-To</code>-Adresse. Wer antwortet, erzeugt eine <strong>Folgeaufgabe zur selben Sache</strong>: die alte Beschreibung plus die Ergänzung, gleicher Zustellweg, gleicher Empfänger. Der Worker holt sie per IMAP ab, bevor er die Routine auslöst — deshalb läuft Cowork zwei Sekunden später, nicht eine Minute.</dd>
+      </div>
+      <div class="note">
+        <dt>Spam</dt>
+        <dd>Es wird nichts <em>bewertet</em>. Ein Filter, der fragt „ist das eine Aufgabe?", ließe ein Sprachmodell fremden Text lesen und daraus handeln — die schlechteste denkbare Stelle. Stattdessen: <strong>Token prüfen, dann erst den Text holen.</strong> Eine fremde Mail wird nie gelesen, nicht markiert, nicht verschoben. Sie kostet einen Zeichenkettenvergleich.</dd>
       </div>
       <div class="note">
         <dt>Doppelte Mail</dt>

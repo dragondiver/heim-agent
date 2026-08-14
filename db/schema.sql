@@ -58,3 +58,15 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS role_name TEXT;
 -- verlaesslich liegen laesst: nach drei Anlaeufen uebernimmt der Notnagel.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS routine_fired_at TIMESTAMPTZ;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS routine_fires INT NOT NULL DEFAULT 0;
+
+-- Antwort per Mail (ab 2026-08-14): auf eine Ergebnis-Mail antworten und
+-- damit eine Folgeaufgabe zur selben Sache anlegen. Der Token im Betreff ist
+-- die einzige Tuer — wir nehmen nur an, was auf eine Mail antwortet, die wir
+-- selbst verschickt haben. Einmal gueltig, vierzehn Tage.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reply_token TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reply_token_used_at TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id INT;
+-- Kein Eindeutigkeitsindex auf reply_token: die Rolle 'agent' darf im Schema
+-- public keine Indizes anlegen, und gebraucht wird er nicht — nachgeschlagen
+-- wird ueber Aufgabennummer UND Token, eine Kollision ueber Aufgaben hinweg
+-- waere also folgenlos.

@@ -20,7 +20,7 @@ from typing import Any, Callable
 import psycopg
 from dotenv import load_dotenv
 
-from heim_agent import deliver, notify, queue, routine
+from heim_agent import antwort, deliver, notify, queue, routine
 from heim_agent.processor import process_task
 
 log = logging.getLogger("worker")
@@ -185,6 +185,12 @@ def main() -> None:
             "Keine Routine konfiguriert (CLAUDE_ROUTINE_FIRE_URL / "
             "CLAUDE_ROUTINE_API_KEY) — Cowork muss selbst nachschauen"
         )
+    if antwort.konfiguriert():
+        log.info("Mail-Antworten werden abgeholt (Token %d Tage gueltig)",
+                 antwort.TOKEN_TAGE)
+    else:
+        log.info("Kein Postfach konfiguriert — auf Ergebnis-Mails kann nicht "
+                 "geantwortet werden")
 
     while True:
         try:
@@ -194,6 +200,12 @@ def main() -> None:
                 raus = deliver.deliver_pending(conn)
                 if raus:
                     log.info("%d Ergebnis(se) zugestellt", raus)
+                # Dann Antworten aus dem Postfach holen — vor dem
+                # Ausloesen, damit eine Folgeaufgabe im selben Durchlauf
+                # noch die Routine anstoesst statt eine Minute zu warten.
+                nach = antwort.hole_antworten(conn)
+                if nach:
+                    log.info("%d Folgeaufgabe(n) aus Mail-Antworten", nach)
                 # Dann Cowork holen, falls Arbeit da ist. Das ist der Weg,
                 # auf dem Aufgaben normalerweise bearbeitet werden.
                 routine.maybe_fire(conn)
