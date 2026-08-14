@@ -17,6 +17,14 @@ Behoben: Werte in der `.env` gequotet, `MCP_SECRET` frisch gewuerfelt,
 Connector-URL neu eingetragen, `heim-worker` wieder `enable --now` (er war
 nur `disable`d, haette einen Neustart also nicht ueberlebt).
 
+### C11. `heim-worker` darf nicht mehr abgeschaltet werden
+
+Seit dem Routine-Trigger ist der Worker der Taktgeber. "Worker aus" heisst
+nicht mehr "Zustellung pausiert", sondern "es passiert gar nichts mehr".
+Heute Morgen stand er auf `disabled`. Der Watchdog schweigt in genau diesem
+Fall absichtlich (`is-enabled`-Pruefung von C1) — das war richtig, solange
+Cowork den Takt gab, und ist es jetzt nicht mehr.
+
 ### C9. Der Watchdog prueft den MCP-Server nicht
 
 Er kennt nur den Herzschlag des Workers. Genau der Dienst, an dem heute
@@ -66,12 +74,18 @@ Nach der letzten vergeblichen Zustellung schreibt der Zusteller ein ERROR
 ins Log und schweigt. Niemand liest Logs. Der Watchdog koennte auch nach
 unzugestellten Ergebnissen schauen, nicht nur nach dem Herzschlag.
 
-### E7. Takt von Cowork
+### E7 (erledigt am 14.08.). Takt von Cowork
 
-288 Laeufe am Tag, fast alle ohne Arbeit. Ein Ausloesen von aussen ist nicht
-moeglich (geprueft: die Trigger-Schnittstelle von claude.ai kennt den
-Cowork-Zeitplan nicht, und der Pi hat keinen OAuth-Zugang). Vorschlag: auf
-15 Minuten heruntergehen, der Worker faengt Ausfaelle nach 30 Minuten ab.
+Meine Feststellung "ein Ausloesen von aussen ist nicht moeglich" war falsch —
+ich hatte nur gesucht, wie man den *Zeitplan* anstoesst. Florian hat den
+Zeitplan durch eine **Routine** ersetzt, und die hat eine eigene Fire-URL.
+Der Worker feuert sie jetzt, wenn Arbeit da ist.
+
+Spec: `docs/superpowers/specs/2026-08-14-routine-trigger-design.md`.
+Gebaut: `src/heim_agent/routine.py`, zwei Spalten auf `tasks`, 19 Tests.
+
+Rest davon: den 5-Minuten-Zeitplan in Cowork abschalten, sobald ein Schuss
+nachweislich durchgelaufen ist.
 
 ---
 

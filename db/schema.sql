@@ -49,3 +49,12 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
 -- Figur, die zum Inhalt passt — die Gaertnerin fuer Lavendel, der
 -- Java-Entwickler fuer Technik. Leer heisst: die neutrale KI-Stimme.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS role_name TEXT;
+
+-- Ausloesen der Cowork-Routine (ab 2026-08-14): der Worker feuert die
+-- Routine, wenn Arbeit da ist, statt dass Cowork alle fuenf Minuten
+-- nachschaut. Die Sperre haengt an der Aufgabe, nicht am Worker — neue
+-- Arbeit soll sofort laufen, nur dieselbe Aufgabe darf nicht im Minutentakt
+-- Sitzungen erzeugen. routine_fires begrenzt Aufgaben, die Cowork
+-- verlaesslich liegen laesst: nach drei Anlaeufen uebernimmt der Notnagel.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS routine_fired_at TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS routine_fires INT NOT NULL DEFAULT 0;
