@@ -88,7 +88,18 @@ def send(subject: str, body: str, an: str = "", antwort_an: str = "") -> bool:
     try:
         with urllib.request.urlopen(req, timeout=20) as antwort:
             if 200 <= antwort.status < 300:
-                log.info("benachrichtigt: %s", subject)
+                # Die ID mitschreiben: Am 14.08. war eine Mail spurlos weg —
+                # Resend meldete Erfolg, der Worker meldete Erfolg, gelesen
+                # hat sie niemand. Ohne die ID laesst sich hinterher nicht
+                # nachschlagen, was Resend mit ihr gemacht hat, und der
+                # Schluessel auf dem Pi darf es nicht (nur Senden, richtig so).
+                try:
+                    kennung = json.loads(antwort.read() or b"{}").get("id", "?")
+                except (ValueError, OSError):
+                    # Eine unlesbare Antwort macht eine verschickte Mail nicht
+                    # ungeschickt — die Kennung ist Beiwerk, nicht Bedingung.
+                    kennung = "?"
+                log.info("benachrichtigt: %s [resend %s]", subject, kennung)
                 return True
             log.error("Resend antwortete %s: %s", antwort.status, subject)
             return False

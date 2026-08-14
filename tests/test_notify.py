@@ -5,8 +5,12 @@ from heim_agent import notify
 
 
 class FakeAntwort:
-    def __init__(self, status=200):
+    def __init__(self, status=200, kennung="8211ee2f-fdd8-4c22-9ee0-c97a198f4570"):
         self.status = status
+        self._rumpf = json.dumps({"id": kennung}).encode()
+
+    def read(self):
+        return self._rumpf
 
     def __enter__(self):
         return self
@@ -103,3 +107,18 @@ def test_antwortadresse_geht_mit(monkeypatch):
 
     notify.send("Betreff", "Text")
     assert "reply_to" not in gesendet["body"]
+
+
+def test_resend_kennung_landet_im_log(monkeypatch, caplog):
+    """Ohne die ID laesst sich eine verschwundene Mail nicht nachverfolgen."""
+    def fake_urlopen(req, timeout=None):
+        return FakeAntwort()
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "Heim-Agent <a@b.de>")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
+
+    with caplog.at_level("INFO"):
+        assert notify.send("Betreff", "Text") is True
+    assert "8211ee2f" in caplog.text
