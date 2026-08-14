@@ -209,7 +209,7 @@
 
 <main>
   <header>
-    <p class="eyebrow">heim-agent · Stand 14. August 2026, nachmittags</p>
+    <p class="eyebrow">heim-agent · Stand 14. August 2026, abends</p>
     <h1>Wege einer Aufgabe</h1>
     <p class="lede">
       Vom Eintrag in die Warteschlange bis dorthin, wo das Ergebnis ankommt.
@@ -381,9 +381,13 @@ sequenceDiagram
         F->>T: abheben
         Note over T: Sitzung entsteht erst jetzt,<br/>ein bis zwei Sekunden
         T->>F: "Aufgabe erledigt. Hast du einen Moment?"
-        F->>T: "Ja"
-        T->>F: liest das Ergebnis vor
-        W->>Q: delivered_at = jetzt
+        W->>Q: delivery_attempts + 1<br/>NICHT zugestellt
+        alt "Ja" — oder Schweigen, dann nach 10s von selbst
+            T->>F: liest das Ergebnis vor
+            T->>Q: delivered_at = jetzt
+        else nichts vorgelesen
+            Note over Q: bleibt offen — es klingelt erneut,<br/>nach 5 Versuchen kommt die Mail
+        end
     else 503 — gerade im Gespräch
         W->>Q: delivery_attempts + 1
         Note right of W: erneut nach 1, 2, 4, 8 Minuten
@@ -409,6 +413,14 @@ sequenceDiagram
       <div class="note">
         <dt>Unterbrechen</dt>
         <dd>Erwünscht. Der vollständige Text bleibt im Prompt, die Figur setzt danach dort fort, wo sie war.</dd>
+      </div>
+      <div class="note">
+        <dt>Zugestellt heißt vorgelesen</dt>
+        <dd>Nicht abgehoben. Der Zusteller sieht nur sein <code>202</code> vom Klingeln — <strong>am 14.08. galt damit ein Anruf als erledigt, in dem außer „Hast du 'nen Moment?" nichts gesagt wurde</strong>, und 2435 Zeichen Recherche waren danach unerreichbar. Jetzt setzt telefon-ki <code>delivered_at</code> selbst, wenn nach der Begrüßung genug gesprochen wurde. Nur dort ist das überhaupt sichtbar.</dd>
+      </div>
+      <div class="note">
+        <dt>Wenn niemand antwortet</dt>
+        <dd>Die Rückfrage ist eine Höflichkeit, das Ergebnis ist der Zweck. Kommt zehn Sekunden lang keine erkennbare Antwort, liest die Figur von selbst vor — zweimal wird angestupst, dann übernimmt der Rückfall auf Mail.</dd>
       </div>
       <div class="note">
         <dt>Besetzt</dt>

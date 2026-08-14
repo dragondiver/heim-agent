@@ -97,7 +97,9 @@ def test_rueckruf_ruft_telefon_ki(db, monkeypatch, mails):
     monkeypatch.setattr(deliver.urllib.request, "urlopen", fake_urlopen)
 
     task_id = _fertig(db, deliver_via="callback")
-    assert deliver.deliver_pending(db) == 1
+    # Null zugestellt: das Telefon klingelt erst. Zugestellt meldet
+    # telefon-ki, wenn wirklich vorgelesen wurde.
+    assert deliver.deliver_pending(db) == 0
     assert gesendet["body"]["task_id"] == task_id
     assert "Zwei Stunden" in gesendet["body"]["result"]
     # Ohne die Figur liest immer dieselbe Stimme vor. Genau das ist am
@@ -199,7 +201,7 @@ def test_figur_geht_mit_dem_rueckruf_raus(db, monkeypatch, mails):
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Lavendel, Salbei, Thymian.", "Gärtnerin")
 
-    assert deliver.deliver_pending(db) == 1
+    assert deliver.deliver_pending(db) == 0   # klingelt, noch nicht zugestellt
     assert gesendet["body"]["role_name"] == "Gärtnerin"
 
 
@@ -237,3 +239,57 @@ def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     assert antwort.betreff_zerlegen(gesehen["betreff"])[0] == task_id
     gespeichert = queue.get_task(db, task_id)["reply_token"]
     assert antwort.betreff_zerlegen(gesehen["betreff"])[1] == gespeichert
+
+
+def test_angenommener_rueckruf_ist_noch_keine_zustellung(db, monkeypatch, mails):
+    """Am 14.08. hob jemand ab, hoerte die Rueckfrage — und dann nichts.
+
+    Der Zusteller sah sein 202 und hakte ab. Damit gab es keinen zweiten
+    Versuch und keinen Rueckfall auf Mail; 2435 Zeichen Recherche waren
+    unerreichbar. Zugestellt meldet jetzt telefon-ki, wenn wirklich
+    vorgelesen wurde.
+    """
+    class FakeAntwort:
+        status = 202
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/x")
+    monkeypatch.setattr(deliver.urllib.request, "urlopen",
+                        lambda req, timeout=None: FakeAntwort())
+
+    task_id = _fertig(db, deliver_via="callback")
+    assert deliver.deliver_pending(db) == 0
+
+    t = queue.get_task(db, task_id)
+    assert t["delivered_at"] is None
+    assert t["delivery_attempts"] == 1
+
+
+def test_stummer_rueckruf_faellt_nach_fuenf_versuchen_auf_mail(db, monkeypatch, mails):
+    """Der Rettungsweg, der am 14.08. nicht griff, weil abgehakt wurde."""
+    class FakeAntwort:
+        status = 202
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/x")
+    monkeypatch.setattr(deliver.urllib.request, "urlopen",
+                        lambda req, timeout=None: FakeAntwort())
+
+    task_id = _fertig(db, deliver_via="callback")
+    for _ in range(deliver.CALLBACK_ATTEMPTS):
+        db.execute("UPDATE tasks SET last_attempt_at = NULL WHERE id = %s", (task_id,))
+        db.commit()
+        deliver.deliver_pending(db)
+
+    assert queue.get_task(db, task_id)["delivered_at"] is not None
+    assert mails, "nach fuenf stummen Rueckrufen muss die Mail kommen"

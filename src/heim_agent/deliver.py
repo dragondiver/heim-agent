@@ -161,7 +161,34 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
             "CALLBACK_URL ist nicht gesetzt, deshalb kommt das Ergebnis per Mail.",
         )
     elif weg == "callback":
-        geschafft = _ring(task)
+        if _ring(task):
+            # 202 heisst: das Telefon klingelt — NICHT, dass jemand das
+            # Ergebnis gehoert hat. Am 14.08. hob jemand ab, die Figur
+            # fragte "Hast du 'nen Moment?", und danach kam 57 Sekunden
+            # nichts. Der Zusteller hakte trotzdem ab; damit gab es keinen
+            # zweiten Versuch und keinen Rueckfall auf Mail, und 2435
+            # Zeichen Recherche waren unerreichbar.
+            # telefon-ki setzt delivered_at selbst, sobald wirklich
+            # vorgelesen wurde — nur dort ist das ueberhaupt sichtbar.
+            versuche = _count_attempt(conn, task["id"])
+            if versuche >= _grenze(weg):
+                # Fuenfmal geklingelt, nie vorgelesen. Der Weg ueber das
+                # Telefon fuehrt offenbar nicht zum Ziel — dann lieber eine
+                # Mail als ein Ergebnis, das niemand je sieht.
+                if _mail(conn, task,
+                         f"Hinweis: Das Telefon wurde {versuche}-mal "
+                         "angerufen, das Ergebnis aber nie vorgelesen. "
+                         "Deshalb kommt es per Mail."):
+                    _mark_delivered(conn, task["id"])
+                    log.info("#%s nach %d stummen Rueckrufen per Mail zugestellt",
+                             task["id"], versuche)
+                    return True
+                return False
+            log.info("#%s: Telefon klingelt (Versuch %d) — zugestellt gilt es "
+                     "erst, wenn telefon-ki das Vorlesen meldet",
+                     task["id"], versuche)
+            return False
+        geschafft = False
     elif weg == "email":
         geschafft = _mail(conn, task)
     else:
