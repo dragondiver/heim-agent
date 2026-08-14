@@ -94,6 +94,35 @@ Behoben und mit einem Test festgenagelt. Steht hier, weil es die Lehre
 festhaelt: ein Feld, das durch vier Schichten gereicht wird, braucht einen
 Test am Ende der Kette, nicht nur am Anfang.
 
+## Der Waechter, neu gebaut (14.08., abends) — C8 bis C11 erledigt
+
+Von den fuenf Fehlern des Tages waren vier stumm. Das Muster: Das System
+meldet zuverlaessig, wenn etwas **fehlschlaegt**, und schweigt, wenn etwas
+**ausgelassen** wird. Ein Fehlschlag hat einen Fehlerpfad, eine Auslassung
+hat keinen.
+
+Der Waechter prueft deshalb nicht mehr nur, ob etwas kaputtgeht, sondern ob
+etwas noch da ist:
+
+- **Puls des Workers** (C11). Er ist seit dem Routine-Trigger der Taktgeber.
+  Die alte `is-enabled`-Ausnahme ist weg: "Worker aus" ist jetzt der
+  schwerste denkbare Ausfall, kein Normalzustand.
+- **MCP-Connector** (C9): ein POST auf die oeffentliche Adresse, Erwartung
+  2xx. Der 404 von heute frueh waere nach zehn Minuten aufgefallen statt
+  nach einer Stunde — samt Hinweis auf die haeufigste Ursache.
+- **Liegengebliebenes** (C8): fertige Ergebnisse, die nach allen Versuchen
+  nicht zugestellt sind. Bisher stand das nur als ERROR im Log.
+- **Der Waechter selbst** (C10): `OnFailure=heim-alarm@%n.service` schickt
+  eine Mail, wenn eine Einheit scheitert. Heute frueh starb er fuenfmal
+  hintereinander mit Exit 2, folgenlos.
+
+Ausserdem ist er jetzt Python statt bash — das Lesen der `.env` mit `source`
+war heute frueh die Ursache. 15 Tests; die alte `deploy/watchdog.sh` ist weg.
+
+**Noch zu tun (braucht sudo):** die geaenderten Einheiten installieren.
+
+    ssh -t raspi-agent.local 'cd heim-agent && sudo cp deploy/heim-watchdog.service deploy/heim-alarm@.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl start heim-watchdog'
+
 ### C11. `heim-worker` darf nicht mehr abgeschaltet werden
 
 Seit dem Routine-Trigger ist der Worker der Taktgeber. "Worker aus" heisst
