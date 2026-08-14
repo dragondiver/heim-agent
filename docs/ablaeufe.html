@@ -209,7 +209,7 @@
 
 <main>
   <header>
-    <p class="eyebrow">heim-agent · Stand 13. August 2026, nachmittags</p>
+    <p class="eyebrow">heim-agent · Stand 14. August 2026, mittags</p>
     <h1>Wege einer Aufgabe</h1>
     <p class="lede">
       Vom Eintrag in die Warteschlange bis dorthin, wo das Ergebnis ankommt.
@@ -236,7 +236,7 @@
       </div>
       <div class="fact">
         <h3>Dauer</h3>
-        <p>Bis zu <strong>fünf Minuten</strong> bis zur Bearbeitung, danach höchstens eine Minute bis zur Mail.</p>
+        <p>Bis zu <strong>60 Sekunden</strong> bis zur Bearbeitung, danach höchstens eine Minute bis zur Mail.</p>
       </div>
     </div>
 
@@ -254,9 +254,15 @@ sequenceDiagram
     T->>Q: INSERT deliver_via='email'<br/>deliver_to='florian'
     Note right of Q: status = queued
 
-    loop alle 5 Minuten
-        C->>Q: claim_task
+    loop alle 60 Sekunden
+        W->>Q: liegt faellige Arbeit ohne frischen Schuss?
     end
+    Q-->>W: ja, #30
+    W->>C: POST .../routines/.../fire
+    C-->>W: session_url
+    W->>Q: routine_fired_at = jetzt
+
+    C->>Q: claim_task
     Q-->>C: Aufgabe + Beschreibung
     Note right of Q: status = running
 
@@ -292,8 +298,16 @@ sequenceDiagram
         <dd>Findet telefon-ki die Datenbank nicht, landet die Aufgabe in einer lokalen SQLite-Datei und wird beim nächsten geglückten Eintrag nachgeschoben. <strong>Nichts geht verloren.</strong></dd>
       </div>
       <div class="note">
+        <dt>Wer den Takt gibt</dt>
+        <dd>Seit dem 14.08. der Worker. Vorher schaute Cowork alle fünf Minuten nach — 288 Läufe am Tag, fast alle ohne Arbeit. Jetzt löst der Worker eine <strong>Routine</strong> aus, sobald etwas fällig ist. Die Sperre hängt an der Aufgabe, nicht am Worker: neue Arbeit läuft sofort, dieselbe Aufgabe frühestens nach zehn Minuten wieder, höchstens dreimal.</dd>
+      </div>
+      <div class="note">
         <dt>Cowork steht</dt>
-        <dd>Bleibt eine Aufgabe länger als 30 Minuten liegen, holt der Worker sie selbst und bearbeitet sie über die API — und meldet per Mail, dass er einspringen musste.</dd>
+        <dd>Bleibt eine Aufgabe länger als 30 Minuten liegen, holt der Worker sie selbst und bearbeitet sie über die API — und meldet per Mail, dass er einspringen musste. Das deckt auch den Fall ab, dass die Routine gar nicht erst anläuft.</dd>
+      </div>
+      <div class="note">
+        <dt>Abgelaufener Token</dt>
+        <dd>Der Schlüssel für die Routine ist ein <strong>OAuth-Token</strong>, und die laufen ab. Dann bleibt nichts liegen — es übernimmt der Notnagel oben, mit schwächeren Antworten und gegen das Budget. Ein stiller Fehler, der Rechnungen erzeugt: deshalb geht jeder Fehlschuss per Mail raus, höchstens einmal pro Stunde.</dd>
       </div>
       <div class="note">
         <dt>Doppelte Mail</dt>

@@ -20,7 +20,7 @@ from typing import Any, Callable
 import psycopg
 from dotenv import load_dotenv
 
-from heim_agent import deliver, notify, queue
+from heim_agent import deliver, notify, queue, routine
 from heim_agent.processor import process_task
 
 log = logging.getLogger("worker")
@@ -171,6 +171,20 @@ def main() -> None:
         "einspringen nur, wenn etwas laenger als %d min liegt (dann %s, Budget %.2f$)",
         POLL_SECONDS, FALLBACK_AFTER_MINUTES, model, budget,
     )
+    # Einmal beim Start, nicht bei jedem Durchlauf: ohne Routine laeuft der
+    # Aufbau wie frueher weiter, nur eben auf einen Zeitplan in Cowork
+    # angewiesen. Das soll man sehen, ohne danach suchen zu muessen.
+    if routine.konfiguriert():
+        log.info(
+            "Routine-Ausloesung aktiv: hoechstens ein Schuss je Aufgabe "
+            "alle %d min, danach %d Anlaeufe",
+            routine.SPERRE_MINUTEN, routine.MAX_SCHUESSE,
+        )
+    else:
+        log.warning(
+            "Keine Routine konfiguriert (CLAUDE_ROUTINE_FIRE_URL / "
+            "CLAUDE_ROUTINE_API_KEY) — Cowork muss selbst nachschauen"
+        )
 
     while True:
         try:
@@ -180,7 +194,11 @@ def main() -> None:
                 raus = deliver.deliver_pending(conn)
                 if raus:
                     log.info("%d Ergebnis(se) zugestellt", raus)
-                # Dann einspringen, falls etwas liegengeblieben ist.
+                # Dann Cowork holen, falls Arbeit da ist. Das ist der Weg,
+                # auf dem Aufgaben normalerweise bearbeitet werden.
+                routine.maybe_fire(conn)
+                # Und erst zuletzt einspringen, falls etwas liegengeblieben
+                # ist — der teure Weg kommt nach allen guenstigen.
                 while run_once(
                     conn, client, model=model, budget_usd=budget, notify=notify.send
                 ):
