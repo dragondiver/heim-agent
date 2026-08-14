@@ -1,0 +1,292 @@
+"""Auf eine Ergebnis-Mail antworten und damit weiterarbeiten.
+
+Cowork schreibt regelmäßig zurück, dass etwas fehlt — "der Abfahrtsort
+fehlt", "Berlin und England passen nicht zusammen". Die natürliche Reaktion
+darauf ist, auf Antworten zu drücken. Dieses Modul macht daraus eine
+Folgeaufgabe zur selben Sache.
+
+Der Aufbau ist von einer Sorge geformt: Ein Postfach ist öffentlich
+erreichbar, und ein Filter, der eingehende Mail inhaltlich bewertet ("ist
+das eine Aufgabe?"), wäre die schlechteste denkbare Stelle — dort läse ein
+Sprachmodell fremden Text und leitete Handlungen daraus ab. Deshalb wird
+nichts bewertet. Es gibt einen Token, und der stand nur in einer Mail, die
+wir selbst verschickt haben.
+
+Die Reihenfolge IST die Sicherheit: Betreff prüfen, Token nachschlagen, und
+erst danach den Text holen. Eine fremde Mail wird nie gelesen, nicht
+markiert, nicht verschoben — sie kostet uns einen Zeichenkettenvergleich.
+"""
+import email
+import email.header
+import email.message
+import imaplib
+import logging
+import os
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import psycopg
+from psycopg.rows import dict_row
+
+from heim_agent import notify, queue
+
+log = logging.getLogger("antwort")
+
+# Nur ASCII: ein Trennzeichen wie '·' ueberlebt die Umkodierung mancher
+# Mailprogramme nicht zuverlaessig, und der Token waere dann unlesbar.
+MARKE = re.compile(r"\[#(\d+)-([A-Za-z0-9_-]{8,})\]")
+
+TOKEN_TAGE = 14
+SUCHTAGE = 14
+MAX_TEXT = 2000
+
+# Zeilen, ab denen das Zitat der urspruenglichen Mail beginnt. Ohne diesen
+# Schnitt landet das alte Ergebnis in der neuen Aufgabe.
+ZITAT = re.compile(
+    r"^\s*(>"
+    r"|Am .{0,80}\bschrieb\b"
+    r"|On .{0,80}\bwrote\b"
+    r"|Von:\s"
+    r"|From:\s"
+    r"|-{2,}\s*Urspr(ü|ue)ngliche Nachricht"
+    r"|-{2,}\s*Original Message)",
+    re.IGNORECASE,
+)
+
+FEHLER_MARKE = "imap_error"
+FEHLER_STILLE_MINUTEN = 60
+
+
+def konfiguriert() -> bool:
+    return all(os.environ.get(k) for k in ("IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD"))
+
+
+def token_erzeugen(conn: psycopg.Connection, task_id: int) -> str:
+    """Wird beim Versand der Ergebnis-Mail gerufen, einmal je Mail."""
+    token = secrets.token_urlsafe(9)
+    conn.execute(
+        "UPDATE tasks SET reply_token = %s, reply_token_used_at = NULL WHERE id = %s",
+        (token, task_id),
+    )
+    conn.commit()
+    return token
+
+
+def betreff_zerlegen(betreff: str) -> tuple[int, str] | None:
+    treffer = MARKE.search(betreff or "")
+    if treffer is None:
+        return None
+    return int(treffer.group(1)), treffer.group(2)
+
+
+def pruefe_token(
+    conn: psycopg.Connection, task_id: int, token: str
+) -> dict[str, Any] | None:
+    """Gueltig heisst: richtige Aufgabe, unverbraucht, keine 14 Tage alt.
+
+    Die Aufgabennummer allein reicht nie — sie steht sichtbar im Betreff.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute(
+            """
+            SELECT * FROM tasks
+            WHERE id = %s
+              AND reply_token = %s
+              AND reply_token_used_at IS NULL
+              AND coalesce(delivered_at, created_at)
+                  > now() - make_interval(days => %s)
+            """,
+            (task_id, token, TOKEN_TAGE),
+        ).fetchone()
+
+
+def text_herausschaelen(roh: str) -> str:
+    """Die Antwort ohne das mitzitierte Original, gekappt auf MAX_TEXT."""
+    zeilen: list[str] = []
+    for zeile in (roh or "").splitlines():
+        if ZITAT.match(zeile):
+            break
+        zeilen.append(zeile)
+    return "\n".join(zeilen).strip()[:MAX_TEXT]
+
+
+def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) -> int:
+    """Dieselbe Sache, ergaenzt — kein neues Thema.
+
+    Eine Antwort kann bewusst nichts anderes: kein fremder Auftrag, kein
+    Anruf, kein geaenderter Zustellweg. Wenn das eine Weile gut geht, kann
+    man lockern.
+    """
+    heute = datetime.now(timezone.utc).strftime("%d.%m.")
+    neu = queue.add_task(
+        conn,
+        source="mail",
+        agent_type=original["agent_type"],
+        description=f"{original['description']}\n\nErgaenzung vom {heute}: {text}",
+        deliver_via=original["deliver_via"],
+        deliver_to=original["deliver_to"],
+    )
+    conn.execute(
+        "UPDATE tasks SET parent_task_id = %s WHERE id = %s", (original["id"], neu)
+    )
+    conn.execute(
+        "UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (original["id"],)
+    )
+    conn.commit()
+    return neu
+
+
+class Postfach:
+    """IMAP, nur so viel wie noetig.
+
+    Gelesen wird mit BODY.PEEK — eine fremde Mail bleibt vollstaendig
+    unberuehrt, nicht einmal das Gelesen-Kennzeichen wird gesetzt. Das
+    Postfach gehoert Florian, nicht uns.
+    """
+
+    def __init__(self) -> None:
+        self._m = imaplib.IMAP4_SSL(os.environ["IMAP_HOST"], 993, timeout=30)
+        self._m.login(os.environ["IMAP_USER"], os.environ["IMAP_PASSWORD"])
+        self._m.select("INBOX", readonly=False)
+
+    def __enter__(self) -> "Postfach":
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        try:
+            self._m.logout()
+        except Exception:  # noqa: BLE001 — beim Aufraeumen ist alles egal
+            pass
+
+    def kandidaten(self) -> list[tuple[str, str, str]]:
+        """(uid, Betreff, Absender) der letzten Tage — nur Kopfzeilen.
+
+        Gesucht wird ueber das Datum, nicht ueber UNSEEN: Wer die Mail vorher
+        auf dem Telefon liest, soll die Verarbeitung nicht verhindern. Und
+        nicht serverseitig ueber den Betreff, weil der als RFC-2047-Block
+        kodiert sein kann und dann kein Teilstring mehr passt.
+        """
+        seit = (datetime.now(timezone.utc) - timedelta(days=SUCHTAGE)).strftime("%d-%b-%Y")
+        ok, daten = self._m.search(None, "SINCE", seit)
+        if ok != "OK" or not daten or not daten[0]:
+            return []
+        raus = []
+        for uid in daten[0].split():
+            ok, teil = self._m.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM)])")
+            if ok != "OK" or not teil or not isinstance(teil[0], tuple):
+                continue
+            kopf = email.message_from_bytes(teil[0][1])
+            raus.append((uid.decode(), _entziffern(kopf.get("Subject", "")),
+                         _entziffern(kopf.get("From", ""))))
+        return raus
+
+    def text(self, uid: str) -> str:
+        ok, daten = self._m.fetch(uid, "(BODY.PEEK[])")
+        if ok != "OK" or not daten or not isinstance(daten[0], tuple):
+            return ""
+        return _nur_text(email.message_from_bytes(daten[0][1]))
+
+    def als_gelesen(self, uid: str) -> None:
+        self._m.store(uid, "+FLAGS", "\\Seen")
+
+
+def _entziffern(wert: str) -> str:
+    """RFC-2047-kodierte Kopfzeilen lesbar machen."""
+    teile = email.header.decode_header(wert or "")
+    return "".join(
+        t.decode(k or "utf-8", "replace") if isinstance(t, bytes) else t
+        for t, k in teile
+    )
+
+
+def _nur_text(nachricht: email.message.Message) -> str:
+    """text/plain bevorzugen; gibt es nur HTML, die Marken grob entfernen."""
+    html = ""
+    for teil in nachricht.walk() if nachricht.is_multipart() else [nachricht]:
+        if teil.get_content_maintype() == "multipart":
+            continue
+        if teil.get_filename():  # Anhaenge werden nie geladen
+            continue
+        roh = teil.get_payload(decode=True) or b""
+        text = roh.decode(teil.get_content_charset() or "utf-8", "replace")
+        if teil.get_content_type() == "text/plain":
+            return text
+        if teil.get_content_type() == "text/html" and not html:
+            html = text
+    return re.sub(r"<[^>]+>", " ", html) if html else ""
+
+
+def _fehler_melden(conn: psycopg.Connection, notifier, fehler: Exception) -> None:
+    row = conn.execute(
+        "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = %s",
+        (FEHLER_MARKE,),
+    ).fetchone()
+    if row is not None and row[0] < FEHLER_STILLE_MINUTEN * 60:
+        return
+    conn.execute(
+        "INSERT INTO heartbeat (name, seen_at) VALUES (%s, now()) "
+        "ON CONFLICT (name) DO UPDATE SET seen_at = now()",
+        (FEHLER_MARKE,),
+    )
+    conn.commit()
+    notifier(
+        "Postfach nicht erreichbar",
+        f"Antworten per Mail koennen gerade nicht abgeholt werden.\n\n"
+        f"Fehler: {type(fehler).__name__}: {fehler}\n\n"
+        "Aufgaben ueber Telefon und Chat laufen weiter — nur Antworten auf "
+        "Ergebnis-Mails bleiben liegen.",
+    )
+
+
+def hole_antworten(conn: psycopg.Connection, postfach: Any = None, notifier=None) -> int:
+    """Ein Durchlauf. Rueckgabe: wie viele Folgeaufgaben entstanden sind."""
+    if postfach is None and not konfiguriert():
+        return 0
+    melde = notifier or notify.send
+    try:
+        if postfach is not None:
+            return _durchlauf(conn, postfach, melde)
+        with Postfach() as p:
+            return _durchlauf(conn, p, melde)
+    except (imaplib.IMAP4.error, OSError) as e:
+        log.error("Postfach nicht erreichbar: %s", e)
+        _fehler_melden(conn, melde, e)
+        return 0
+
+
+def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
+    angelegt = 0
+    for uid, betreff, absender in postfach.kandidaten():
+        zerlegt = betreff_zerlegen(betreff)
+        if zerlegt is None:
+            continue  # fremde Post: nicht lesen, nicht anfassen
+        task_id, token = zerlegt
+        original = pruefe_token(conn, task_id, token)
+        if original is None:
+            log.info("Marke ohne gueltigen Token bei #%s — ignoriert", task_id)
+            continue
+
+        # Keine Sperre, nur eine Beobachtung: Absender lassen sich faelschen.
+        erwartet = notify.empfaenger(original["deliver_to"] or "")
+        if erwartet and erwartet.lower() not in absender.lower():
+            log.warning("Antwort auf #%s kommt von '%s', erwartet war '%s'",
+                        task_id, absender, erwartet)
+
+        text = text_herausschaelen(postfach.text(uid))
+        postfach.als_gelesen(uid)
+        if not text:
+            # 'Danke' ist ein Missverstaendnis, kein Auftrag — aber es still
+            # zu verschlucken waere schlimmer als die eine Mail.
+            melde(
+                f"Antwort auf Aufgabe #{task_id} war leer",
+                "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "
+                "ist keine Folgeaufgabe entstanden.",
+            )
+            continue
+
+        neu = folgeaufgabe(conn, original, text)
+        angelegt += 1
+        log.info("Antwort auf #%s -> Folgeaufgabe #%s", task_id, neu)
+    return angelegt

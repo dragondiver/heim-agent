@@ -33,6 +33,7 @@ def test_mail_geht_an_resend(monkeypatch):
 
     monkeypatch.setenv("RESEND_API_KEY", "re_test")
     monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "Heim-Agent <a@b.de>")
     monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
 
     assert notify.send("Aufgabe erledigt", "93 km") is True
@@ -52,6 +53,7 @@ def test_abgelehnte_mail_meldet_fehlschlag(monkeypatch):
 
     monkeypatch.setenv("RESEND_API_KEY", "re_alt")
     monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "Heim-Agent <a@b.de>")
     monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
 
     assert notify.send("Betreff", "Text") is False
@@ -63,6 +65,41 @@ def test_netzausfall_meldet_fehlschlag(monkeypatch):
 
     monkeypatch.setenv("RESEND_API_KEY", "re_test")
     monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "Heim-Agent <a@b.de>")
     monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
 
     assert notify.send("Betreff", "Text") is False
+
+
+def test_ohne_absender_kein_versand(monkeypatch):
+    """Frueher stand hier als Rueckfall die Absenderadresse von mise-en-place.
+
+    Sie ist bei Resend fuer den Versand eingerichtet — ohne NOTIFY_FROM waere
+    also Post unter fremdem Briefkopf rausgegangen, klaglos und unbemerkt.
+    """
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.delenv("NOTIFY_FROM", raising=False)
+    monkeypatch.setattr(notify.urllib.request, "urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("verschickt!")))
+    assert notify.send("Betreff", "Text") is False
+
+
+def test_antwortadresse_geht_mit(monkeypatch):
+    """Antworten sollen im ueberwachten Postfach landen, nicht beim Absender."""
+    gesendet = {}
+
+    def fake_urlopen(req, timeout=None):
+        gesendet["body"] = json.loads(req.data)
+        return FakeAntwort()
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "Heim-Agent <a@b.de>")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
+
+    notify.send("Betreff", "Text", antwort_an="antwort@example.de")
+    assert gesendet["body"]["reply_to"] == "antwort@example.de"
+
+    notify.send("Betreff", "Text")
+    assert "reply_to" not in gesendet["body"]

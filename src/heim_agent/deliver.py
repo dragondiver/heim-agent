@@ -18,7 +18,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from heim_agent import notify
+from heim_agent import antwort, notify
 
 log = logging.getLogger("deliver")
 
@@ -122,11 +122,27 @@ def _ring(task: dict[str, Any]) -> bool:
         return False
 
 
-def _mail(task: dict[str, Any], hinweis: str = "") -> bool:
+def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> bool:
+    """Die Ergebnis-Mail — mit Token im Betreff, damit man antworten kann.
+
+    Der Token steht nur hier drin und nirgends sonst. Wer auf diese Mail
+    antwortet, loest eine Folgeaufgabe zur selben Sache aus; wer sie nie
+    bekommen hat, kann es nicht.
+    """
     kopfzeile = f"{hinweis}\n\n" if hinweis else ""
+    token = antwort.token_erzeugen(conn, task["id"])
+    ruecklauf = os.environ.get("NOTIFY_REPLY_TO") or os.environ.get("IMAP_USER", "")
+    hinweis_antwort = (
+        "\n\nDu kannst auf diese Mail antworten — daraus wird eine "
+        "Folgeaufgabe zur selben Sache."
+        if ruecklauf else ""
+    )
     return notify.send(
-        f"Aufgabe #{task['id']} erledigt",
-        f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}",
+        f"Aufgabe erledigt [#{task['id']}-{token}]",
+        f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}"
+        f"{hinweis_antwort}",
+        an=task["deliver_to"] or "",
+        antwort_an=ruecklauf,
     )
 
 
@@ -139,6 +155,7 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
         # und endet ohnehin bei der Mail. Also gleich die Mail — und der
         # Hinweis darin sagt, dass es eigentlich ein Rueckruf sein sollte.
         geschafft = _mail(
+            conn,
             task,
             "Hinweis: Gewuenscht war ein Rueckruf aufs Telefon. "
             "CALLBACK_URL ist nicht gesetzt, deshalb kommt das Ergebnis per Mail.",
@@ -146,12 +163,12 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
     elif weg == "callback":
         geschafft = _ring(task)
     elif weg == "email":
-        geschafft = _mail(task)
+        geschafft = _mail(conn, task)
     else:
         # Ein unbekannter Weg darf das Ergebnis nicht verschlucken. Mail ist
         # der Weg, der immer geht.
         log.warning("Unbekannter Zustellweg '%s' bei #%s — schicke Mail", weg, task["id"])
-        geschafft = _mail(task)
+        geschafft = _mail(conn, task)
 
     if geschafft:
         _mark_delivered(conn, task["id"])
@@ -163,6 +180,7 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
         # Letzte Rettung: Wenn der Rückruf nicht klappt, ist eine Mail besser
         # als ein Ergebnis, das niemand je sieht.
         if _mail(
+            conn,
             task,
             f"Hinweis: Der Rueckruf aufs Telefon ist {versuche}-mal "
             "gescheitert, deshalb kommt das Ergebnis per Mail.",

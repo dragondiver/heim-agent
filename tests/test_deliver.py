@@ -22,7 +22,7 @@ def mails(monkeypatch):
     class Kasten(list):
         ok = True
 
-        def send(self, subject, body):
+        def send(self, subject, body, an="", antwort_an=""):
             self.append((subject, body))
             return self.ok
 
@@ -201,3 +201,39 @@ def test_figur_geht_mit_dem_rueckruf_raus(db, monkeypatch, mails):
 
     assert deliver.deliver_pending(db) == 1
     assert gesendet["body"]["role_name"] == "Gärtnerin"
+
+
+def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
+    """deliver_to wurde nie an notify.send durchgereicht.
+
+    Damit ging jede Ergebnis-Mail an NOTIFY_EMAIL — eine Aufgabe mit
+    deliver_to='karin' landete bei Florian, ohne dass es auffiel.
+    """
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an=""):
+        gesehen["an"] = an
+        gesehen["betreff"] = subject
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    task_id = _fertig(db, deliver_to="karin")
+    assert deliver.deliver_pending(db) == 1
+    assert gesehen["an"] == "karin"
+
+
+def test_betreff_traegt_den_antwort_token(db, monkeypatch):
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an=""):
+        gesehen["betreff"] = subject
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    task_id = _fertig(db)
+    deliver.deliver_pending(db)
+
+    from heim_agent import antwort
+    assert antwort.betreff_zerlegen(gesehen["betreff"])[0] == task_id
+    gespeichert = queue.get_task(db, task_id)["reply_token"]
+    assert antwort.betreff_zerlegen(gesehen["betreff"])[1] == gespeichert

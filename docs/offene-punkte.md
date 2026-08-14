@@ -17,6 +17,40 @@ Behoben: Werte in der `.env` gequotet, `MCP_SECRET` frisch gewuerfelt,
 Connector-URL neu eingetragen, `heim-worker` wieder `enable --now` (er war
 nur `disable`d, haette einen Neustart also nicht ueberlebt).
 
+## Gebaut am 14.08., nachmittags: Antwort per Mail
+
+Auf eine Ergebnis-Mail antworten legt eine Folgeaufgabe zur selben Sache an.
+Spec: `docs/superpowers/specs/2026-08-14-mail-antwort-design.md`.
+
+Erster echter Durchlauf um 15:31: Antwort auf #27 → Folgeaufgabe #29,
+zwei Sekunden spaeter lief der Cowork-Lauf. Zitat sauber abgeschnitten,
+Token verbraucht.
+
+Der Transport wurde unterwegs zweimal gewechselt, und beide Male wurde es
+einfacher: erst Resend-Webhook (scheiterte am Tarif — eine Domain frei,
+Upgrade 20 $), dann MX auf Resend umstellen (ging nicht, an
+`resend.fhuber.com` kommt echte Post an), schliesslich IMAP im Worker. Damit
+faellt der oeffentliche Endpunkt weg, die DNS-Aenderung, die
+Signaturpruefung — und das Haus wird von aussen nicht erreichbarer als
+vorher.
+
+Nicht gebaut, bewusst: Signatur und Grussformel aus dem Antworttext
+schneiden. Ohne KI-Aufruf wird das nicht sauber ("Viele Gruesse" ist
+manchmal Signatur, manchmal der letzte Satz) — und wer den Text liest, ist
+ohnehin ein Modell. Cowork ueberliest das muehelos.
+
+### C12. `deliver_to` wurde nie durchgereicht (behoben)
+
+`_mail()` rief `notify.send(betreff, text)` ohne `an=`. Damit ging JEDE
+Ergebnis-Mail an `NOTIFY_EMAIL`, also an Florian. Eine Aufgabe mit
+`deliver_to='karin'` waere bei ihm gelandet, und aufgefallen waere es nie,
+weil seine Adresse der Standard ist. Der Empfaenger stand seit dem 13.08. im
+MCP-Schema, wurde am Telefon abgefragt, gespeichert — und verworfen.
+
+Behoben und mit einem Test festgenagelt. Steht hier, weil es die Lehre
+festhaelt: ein Feld, das durch vier Schichten gereicht wird, braucht einen
+Test am Ende der Kette, nicht nur am Anfang.
+
 ### C11. `heim-worker` darf nicht mehr abgeschaltet werden
 
 Seit dem Routine-Trigger ist der Worker der Taktgeber. "Worker aus" heisst

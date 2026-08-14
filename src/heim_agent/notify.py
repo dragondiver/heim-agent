@@ -16,7 +16,12 @@ import urllib.request
 log = logging.getLogger("notify")
 
 API = "https://api.resend.com/emails"
-DEFAULT_FROM = "Heim-Agent <noreply@mise-en-place.app>"
+
+# Hier stand als Rueckfallwert die Absenderadresse von mise-en-place — beim
+# Umstellen auf Resend von dort abgeschrieben. Sie griff nie, weil NOTIFY_FROM
+# gesetzt ist, aber die Domain ist bei Resend fuer den Versand eingerichtet:
+# Fiele die Variable aus, ginge Post klaglos unter fremdem Absender raus.
+# Ein stiller Fehler mit fremdem Briefkopf ist schlimmer als ein lauter.
 
 # Resend steht hinter Cloudflare, und Cloudflare sperrt die Standardkennung
 # von urllib pauschal aus: HTTP 403 mit "error code: 1010". Der Fehler sieht
@@ -44,7 +49,7 @@ def empfaenger(wunsch: str) -> str:
     return os.environ.get("NOTIFY_EMAIL", "")
 
 
-def send(subject: str, body: str, an: str = "") -> bool:
+def send(subject: str, body: str, an: str = "", antwort_an: str = "") -> bool:
     """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
     anhalten. Sie landet dann wenigstens im Log.
 
@@ -53,16 +58,20 @@ def send(subject: str, body: str, an: str = "") -> bool:
     """
     key = os.environ.get("RESEND_API_KEY")
     ziel = empfaenger(an)
-    if not key or not ziel:
+    absender = os.environ.get("NOTIFY_FROM", "")
+    if not key or not ziel or not absender:
         log.warning("Resend nicht konfiguriert — nur im Log: %s | %s", subject, body[:200])
         return False
 
     daten = json.dumps(
         {
-            "from": os.environ.get("NOTIFY_FROM", DEFAULT_FROM),
+            "from": absender,
             "to": [ziel],
             "subject": f"[Heim-Agent] {subject}",
             "text": body,
+            # Antworten sollen im ueberwachten Postfach landen, nicht beim
+            # Absender: darauf antwortet man, und daraus wird eine Folgeaufgabe.
+            **({"reply_to": antwort_an} if antwort_an else {}),
         },
         ensure_ascii=False,
     ).encode()
