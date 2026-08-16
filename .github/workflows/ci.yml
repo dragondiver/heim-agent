@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_tasks
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      TASKS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agent_tasks
+      PGPASSWORD: postgres
+      # test_mcp_server.py asserts due dates as UTC strings, but the app renders
+      # them in the database session timezone. Pinned rather than relying on the
+      # container default, so the suite does not depend on where it runs.
+      PGTZ: UTC
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      # tests/conftest.py only truncates, it does not create tables — the schema
+      # has to exist first. db/schema.sql grants to the `agent` role that
+      # db/bootstrap.sql would normally create, so that role is made here; CI
+      # itself connects as postgres.
+      - name: Create schema
+        run: |
+          psql -h localhost -U postgres -d agent_tasks -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE agent;"
+          psql -h localhost -U postgres -d agent_tasks -v ON_ERROR_STOP=1 \
+            -f db/schema.sql
+
+      - name: Run tests
+        run: uv run --extra dev python -m pytest -q
