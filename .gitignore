@@ -4,3 +4,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .env.bak*
+.DS_Store
+
+# Lokaler API-Client-Workspace (enthält eigene .env)
+Home Agent/
