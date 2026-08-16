@@ -6,7 +6,7 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "anthropic>=0.40",
     "mcp>=2.0",
-    "python-dotenv>=1.0",
+    "python-dotenv>=1.2.2",
 ]
 
 [project.optional-dependencies]
