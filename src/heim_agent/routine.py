@@ -102,15 +102,21 @@ def kandidaten(
                       -- gesetzt und dann nie beendet hat, waere sonst unsichtbar
                       -- fuer die Routine — kein Notnagel fuer den Sprachkurs wie
                       -- im Worker (der laeuft nur fuer konsument='heim-agent').
+                      -- Auch ein haengengebliebener Auftrag wird im Sperr-Takt
+                      -- beschossen, nicht im Poll-Takt — sonst verbrennt er
+                      -- seine drei Schuesse in Minuten, lange bevor die erste
+                      -- Routine-Sitzung ihn ueberhaupt reklamieren konnte.
                       status = 'running'
                       AND started_at < now() - make_interval(mins => %s)
+                      AND (routine_fired_at IS NULL
+                           OR routine_fired_at < now() - make_interval(mins => %s))
                     )
                   )
               AND routine_fires < %s
               AND konsument = %s
             ORDER BY id
             """,
-            (SPERRE_MINUTEN, SPERRE_MINUTEN, MAX_SCHUESSE, konsument),
+            (SPERRE_MINUTEN, SPERRE_MINUTEN, SPERRE_MINUTEN, MAX_SCHUESSE, konsument),
         ).fetchall()
 
 

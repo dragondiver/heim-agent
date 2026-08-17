@@ -193,6 +193,54 @@ def test_abgestuerzte_heim_agent_aufgabe_taucht_nicht_fuer_sprachkurs_auf(db):
     assert len(routine.kandidaten(db, konsument="heim-agent")) == 1
 
 
+def test_haengengebliebener_auftrag_feuert_im_sperr_takt_nicht_im_poll_takt(
+    db, monkeypatch, mails
+):
+    """Wave-Nachpruefung: markieren() setzt routine_fired_at auch im
+    Stale-Zweig, aber ohne dessen eigene Pacing-Bedingung waere derselbe
+    abgestuerzte Auftrag bei jedem Poll (alle 60s) sofort wieder ein
+    Kandidat — und haette seine drei Schuesse in ein paar Minuten
+    verbrannt, statt im SPERRE_MINUTEN-Takt."""
+    monkeypatch.setenv("CLAUDE_SPRACHKURS_FIRE_URL", "https://x/fire")
+    monkeypatch.setenv("CLAUDE_SPRACHKURS_API_KEY", "k")
+    geschossen = []
+    monkeypatch.setattr(routine, "fire", lambda profil: geschossen.append(1) or "url")
+
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description, konsument, "
+        "status, started_at) VALUES ('telefon-ki', 'sprachkurs_auswertung', "
+        "'x', 'sprachkurs', 'running', now() - interval '11 minutes')"
+    )
+    db.commit()
+
+    # Erster Schuss.
+    assert routine.maybe_fire(db, routine.SPRACHKURS) == "url"
+    assert len(geschossen) == 1
+
+    # Sofort danach (Poll-Takt, ~60s): kein zweiter Schuss.
+    assert routine.maybe_fire(db, routine.SPRACHKURS) is None
+    assert len(geschossen) == 1
+
+    # Erst nach Ablauf der Sperrfrist wieder faellig — zweiter Schuss.
+    db.execute("UPDATE tasks SET routine_fired_at = now() - interval '11 minutes'")
+    db.commit()
+    assert routine.maybe_fire(db, routine.SPRACHKURS) == "url"
+    assert len(geschossen) == 2
+
+    # Dritter (letzter erlaubter) Schuss.
+    db.execute("UPDATE tasks SET routine_fired_at = now() - interval '11 minutes'")
+    db.commit()
+    assert routine.maybe_fire(db, routine.SPRACHKURS) == "url"
+    assert len(geschossen) == 3
+
+    # routine_fires hat MAX_SCHUESSE erreicht: kein weiterer Schuss mehr,
+    # selbst nach Ablauf der Sperrfrist.
+    db.execute("UPDATE tasks SET routine_fired_at = now() - interval '11 minutes'")
+    db.commit()
+    assert routine.maybe_fire(db, routine.SPRACHKURS) is None
+    assert len(geschossen) == 3
+
+
 # --- Feuern -----------------------------------------------------------------
 
 def test_ein_schuss_fuer_mehrere_aufgaben(db, schuesse, mails):
