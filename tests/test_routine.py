@@ -106,6 +106,15 @@ def test_faellig_gewordener_termin_ist_kandidat(db):
     assert [k["id"] for k in routine.kandidaten(db)] == [task_id]
 
 
+def test_kandidaten_sehen_keine_sprachkurs_aufgaben(db):
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description, konsument) "
+        "VALUES ('telefon-ki', 'sprachkurs_auswertung', 'x', 'sprachkurs')"
+    )
+    db.commit()
+    assert routine.kandidaten(db) == []
+
+
 def test_frisch_gefeuerte_aufgabe_ist_kein_kandidat(db):
     _offen(db)
     db.execute("UPDATE tasks SET routine_fired_at = now(), routine_fires = 1")

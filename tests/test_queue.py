@@ -80,3 +80,19 @@ def test_konsument_hat_heim_agent_als_vorgabe(db):
     )
     db.commit()
     assert db.execute("SELECT konsument FROM tasks").fetchone()[0] == "heim-agent"
+
+
+def _sprachkurs_task(db):
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description, konsument) "
+        "VALUES ('telefon-ki', 'sprachkurs_auswertung', 'Sitzung auswerten', "
+        "'sprachkurs')"
+    )
+    db.commit()
+
+
+def test_claim_task_laesst_sprachkurs_aufgaben_liegen(db):
+    _sprachkurs_task(db)
+    assert queue.claim_task(db) is None
+    # und der Status ist unangetastet:
+    assert db.execute("SELECT status FROM tasks").fetchone()[0] == "queued"

@@ -63,11 +63,13 @@ def claim_task(
                         AND (scheduled_for IS NULL OR scheduled_for <= now())
                         AND coalesce(scheduled_for, created_at)
                             <= now() - make_interval(mins => %s)
+                        AND konsument = 'heim-agent'
                       )
                    OR (
                         -- liegengeblieben: hat jemand geholt und nie beendet
                         status = 'running'
                         AND started_at < now() - make_interval(mins => %s)
+                        AND konsument = 'heim-agent'
                       )
                 ORDER BY id
                 FOR UPDATE SKIP LOCKED
@@ -110,15 +112,19 @@ def fail_task(conn: psycopg.Connection, task_id: int, error: str) -> None:
 def list_tasks(
     conn: psycopg.Connection, status: str | None = None, limit: int = 20
 ) -> list[dict[str, Any]]:
+    """Nur heim-agent-Aufgaben — sonst zeigt list_tasks der Recherche-Routine
+    fremde (Sprachkurs-)Aufgaben an, und das verwirrt sie."""
     with conn.cursor(row_factory=dict_row) as cur:
         if status:
             rows = cur.execute(
-                "SELECT * FROM tasks WHERE status=%s ORDER BY id DESC LIMIT %s",
+                "SELECT * FROM tasks WHERE status=%s AND konsument = 'heim-agent' "
+                "ORDER BY id DESC LIMIT %s",
                 (status, limit),
             ).fetchall()
         else:
             rows = cur.execute(
-                "SELECT * FROM tasks ORDER BY id DESC LIMIT %s", (limit,)
+                "SELECT * FROM tasks WHERE konsument = 'heim-agent' "
+                "ORDER BY id DESC LIMIT %s", (limit,)
             ).fetchall()
     return rows
 

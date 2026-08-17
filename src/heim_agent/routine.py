@@ -55,11 +55,17 @@ def konfiguriert() -> bool:
                 and os.environ.get("CLAUDE_ROUTINE_API_KEY"))
 
 
-def kandidaten(conn: psycopg.Connection) -> list[dict[str, Any]]:
+def kandidaten(
+    conn: psycopg.Connection, konsument: str = "heim-agent"
+) -> list[dict[str, Any]]:
     """Faellige Aufgaben, fuer die gerade kein Schuss unterwegs ist.
 
     Aufgaben in Bearbeitung stehen auf 'running' und fallen damit von selbst
     heraus — eine zusaetzliche Pruefung darauf braucht es nicht.
+
+    konsument filtert positiv auf den Bearbeiter — die Vorgabe 'heim-agent'
+    haelt bestehende Aufrufer unveraendert; kuenftige Konsumenten (etwa der
+    Sprachkurs) uebergeben ihren eigenen Wert.
     """
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
@@ -70,9 +76,10 @@ def kandidaten(conn: psycopg.Connection) -> list[dict[str, Any]]:
               AND (routine_fired_at IS NULL
                    OR routine_fired_at < now() - make_interval(mins => %s))
               AND routine_fires < %s
+              AND konsument = %s
             ORDER BY id
             """,
-            (SPERRE_MINUTEN, MAX_SCHUESSE),
+            (SPERRE_MINUTEN, MAX_SCHUESSE, konsument),
         ).fetchall()
 
 
