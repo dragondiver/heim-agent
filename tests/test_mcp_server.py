@@ -1,11 +1,13 @@
 import os
 from datetime import datetime, timedelta, timezone
+from typing import get_args
 
 import psycopg
 import pytest
 
 import heim_agent.mcp_server as srv
 from heim_agent import queue
+from heim_agent.mcp_server import Figur
 
 
 @pytest.fixture
@@ -187,3 +189,16 @@ def test_unbekannte_rolle_aendert_nichts(tools, db):
     out = tools.complete_task(task_id=tid, result="y", role_name="Gaertnerin")
     assert "keine bekannte Figur" in out
     assert queue.get_task(db, tid)["status"] == "running"
+
+
+def test_berlinerin_ist_keine_bekannte_figur_mehr(tools, db):
+    """Ziffer 3 ist seit 2026-08-17 der Sprachkurs — Berlinerin ist raus,
+    und Camille (die neue Figur des Sprachkurses) traegt keine
+    Botenauftraege aus (Plan-2-Ruling)."""
+    tid = queue.add_task(db, source="claude", agent_type="research",
+                         description="x", deliver_via="callback")
+    tools.claim_task()
+    out = tools.complete_task(task_id=tid, result="y", role_name="Berlinerin")
+    assert "keine bekannte Figur" in out
+    assert queue.get_task(db, tid)["status"] == "running"
+    assert "Camille" not in get_args(Figur)
