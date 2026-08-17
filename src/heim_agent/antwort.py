@@ -112,6 +112,19 @@ def text_herausschaelen(roh: str) -> str:
     return "\n".join(zeilen).strip()[:MAX_TEXT]
 
 
+def _token_verbrauchen(conn: psycopg.Connection, task_id: int) -> None:
+    """Token verbrauchen, ohne eine Folgeaufgabe anzulegen.
+
+    Fuer den Sprachkurs-Zweig: der Token bleibt gueltig fuer genau eine
+    Verarbeitung, auch wenn daraus keine Folgeaufgabe entsteht — sonst
+    koennte dieselbe Antwort mehrfach als Notify bei Florian aufschlagen.
+    """
+    conn.execute(
+        "UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (task_id,)
+    )
+    conn.commit()
+
+
 def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) -> int:
     """Dieselbe Sache, ergaenzt — kein neues Thema.
 
@@ -284,6 +297,23 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
                 "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "
                 "ist keine Folgeaufgabe entstanden.",
             )
+            continue
+
+        # §4.9: Nichts hinter diesem Kanal kann eine Antwort von Karin ehren
+        # (der Reply-Flow ist fuer sie geschlossen, deliver._mail schickt
+        # gar keinen Token mehr im Betreff) — trifft trotzdem einer ein
+        # (altes Format, Weiterleitung, Zitat), darf er nicht ungelesen
+        # versanden: Florian bekommt ihn direkt, statt dass eine
+        # Recherche-Folgeaufgabe aus Karins Antwort entsteht.
+        if original["agent_type"] == "sprachkurs_auswertung":
+            melde(
+                f"Antwort von Karin auf Camilles Brief (#{task_id})",
+                f"Karin hat auf die Sprachkurs-Auswertung #{task_id} "
+                f"geantwortet:\n\n{text}",
+            )
+            _token_verbrauchen(conn, task_id)
+            log.info("Antwort auf Sprachkurs-Aufgabe #%s an Florian gemeldet, "
+                     "keine Folgeaufgabe", task_id)
             continue
 
         neu = folgeaufgabe(conn, original, text)

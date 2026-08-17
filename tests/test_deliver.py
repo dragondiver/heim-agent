@@ -22,7 +22,7 @@ def mails(monkeypatch):
     class Kasten(list):
         ok = True
 
-        def send(self, subject, body, an="", antwort_an=""):
+        def send(self, subject, body, an="", antwort_an="", praefix=True):
             self.append((subject, body))
             return self.ok
 
@@ -213,7 +213,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
     """
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an=""):
+    def fake(subject, body, an="", antwort_an="", praefix=True):
         gesehen["an"] = an
         gesehen["betreff"] = subject
         return True
@@ -227,7 +227,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
 def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an=""):
+    def fake(subject, body, an="", antwort_an="", praefix=True):
         gesehen["betreff"] = subject
         return True
 
@@ -242,20 +242,19 @@ def test_betreff_traegt_den_antwort_token(db, monkeypatch):
 
 
 def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
-    """R-F5: Karins Ergebnis-Mail ist Camilles Brief, kein Report-Rahmen.
+    """R-F5/§4.9: Karins Ergebnis-Mail ist Camilles Brief, kein Report-Rahmen.
 
-    `agent_type == 'sprachkurs_auswertung'` bekommt einen eigenen Betreff
-    und den blanken `result` als Text — ohne die Beschreibungszeile und
-    ohne das "Ergebnis:"-Geruest, das fuer Recherche-Aufgaben passt, hier
-    aber wie ein Zeugnis um eine freundliche Nachricht wirkt (Spec §4.9).
-    Der Antwort-Token bleibt im Betreff, weil die Antwort-Mail-Funktion
-    daran haengt.
+    `agent_type == 'sprachkurs_auswertung'` bekommt einen eigenen, blanken
+    Betreff und den blanken `result` als Text — ohne Beschreibungszeile, ohne
+    das "Ergebnis:"-Geruest. Der Reply-Flow ist fuer Karin geschlossen: kein
+    Token im Betreff, kein Antwort-Hinweis, kein "[Heim-Agent] "-Praefix.
     """
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an=""):
+    def fake(subject, body, an="", antwort_an="", praefix=True):
         gesehen["betreff"] = subject
         gesehen["body"] = body
+        gesehen["praefix"] = praefix
         return True
 
     monkeypatch.setattr(deliver.notify, "send", fake)
@@ -267,18 +266,19 @@ def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
                                       "deinen Urlaub gesprochen!")
 
     assert deliver.deliver_pending(db) == 1
-    assert gesehen["betreff"].startswith(f"Französisch mit Camille [#{task_id}-")
+    assert gesehen["betreff"] == "Französisch mit Camille"
     assert "Ergebnis:" not in gesehen["body"]
     assert "Sitzung auswerten" not in gesehen["body"]
     assert gesehen["body"].startswith("Bonjour Karin, heute hast du toll")
-    assert "antworten" in gesehen["body"]  # der Antwort-Hinweis bleibt
+    assert "antworten" not in gesehen["body"]  # der Antwort-Hinweis ist weg
+    assert gesehen["praefix"] is False
 
 
 def test_research_mail_bleibt_unveraendert(db, monkeypatch):
     """Gegenprobe: fuer alle anderen agent_type aendert sich kein Byte."""
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an=""):
+    def fake(subject, body, an="", antwort_an="", praefix=True):
         gesehen["betreff"] = subject
         gesehen["body"] = body
         return True

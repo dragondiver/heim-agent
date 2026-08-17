@@ -49,12 +49,18 @@ def empfaenger(wunsch: str) -> str:
     return os.environ.get("NOTIFY_EMAIL", "")
 
 
-def send(subject: str, body: str, an: str = "", antwort_an: str = "") -> bool:
+def send(
+    subject: str, body: str, an: str = "", antwort_an: str = "", praefix: bool = True
+) -> bool:
     """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
     anhalten. Sie landet dann wenigstens im Log.
 
     Rueckgabe: ob die Mail wirklich raus ist. Der Zusteller muss das wissen,
     sonst hakt er eine Aufgabe als zugestellt ab, die nie ankam.
+
+    praefix=False laesst "[Heim-Agent] " im Betreff weg — fuer Mails an Karin
+    (Camilles Brief), wo der Systemname nichts zu suchen hat. Alle anderen
+    Aufrufer bekommen weiterhin die Vorgabe True.
     """
     key = os.environ.get("RESEND_API_KEY")
     ziel = empfaenger(an)
@@ -67,7 +73,7 @@ def send(subject: str, body: str, an: str = "", antwort_an: str = "") -> bool:
         {
             "from": absender,
             "to": [ziel],
-            "subject": f"[Heim-Agent] {subject}",
+            "subject": f"[Heim-Agent] {subject}" if praefix else subject,
             "text": body,
             # Antworten sollen im ueberwachten Postfach landen, nicht beim
             # Absender: darauf antwortet man, und daraus wird eine Folgeaufgabe.

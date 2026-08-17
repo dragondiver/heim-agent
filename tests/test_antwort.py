@@ -194,6 +194,29 @@ def test_leere_antwort_legt_nichts_an_und_meldet_sich(db, imap_env, mails):
     assert len(mails) == 1
 
 
+def test_antwort_auf_sprachkurs_aufgabe_erzeugt_keine_folgeaufgabe(db, imap_env, mails):
+    """§4.9: der Reply-Flow ist fuer Karin geschlossen — trifft trotzdem
+    eine passende Marke ein, geht sie an Florian statt in die Recherche."""
+    task_id = queue.add_task(db, source="claude", agent_type="sprachkurs_auswertung",
+                             description="Sitzung auswerten", deliver_via="email",
+                             deliver_to="karin")
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Bonjour Karin!")
+    token = antwort.token_erzeugen(db, task_id)
+
+    post = FakePostfach([("1", f"Re: [#{task_id}-{token}]", "karin@example.de",
+                          "Danke, das war toll heute!")])
+
+    assert antwort.hole_antworten(db, postfach=post) == 0
+    anzahl = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
+    assert anzahl == 1  # keine Folgeaufgabe, nur die urspruengliche Zeile
+    assert len(mails) == 1
+    assert "Karin" in mails[0][0]
+    assert "Danke, das war toll heute!" in mails[0][1]
+    t = queue.get_task(db, task_id)
+    assert t["reply_token_used_at"] is not None
+
+
 def test_ohne_konfiguration_kein_verbindungsversuch(db, monkeypatch, mails):
     monkeypatch.delenv("IMAP_HOST", raising=False)
     monkeypatch.delenv("IMAP_USER", raising=False)
