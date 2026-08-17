@@ -28,10 +28,22 @@ rsync -a db/ "$ZIEL:$PFAD/db/"
 echo "→ sprachkurs spiegeln nach $ZIEL:$SPRACHKURS_PFAD"
 rsync -a --delete "$SPRACHKURS_QUELLE/src/" "$ZIEL:$SPRACHKURS_PFAD/src/"
 rsync -a --delete "$SPRACHKURS_QUELLE/db/" "$ZIEL:$SPRACHKURS_PFAD/db/"
-rsync -a "$SPRACHKURS_QUELLE/pyproject.toml" "$ZIEL:$SPRACHKURS_PFAD/pyproject.toml"
+rsync -a "$SPRACHKURS_QUELLE/pyproject.toml" "$SPRACHKURS_QUELLE/uv.lock" "$ZIEL:$SPRACHKURS_PFAD/"
 
 echo "→ sprachkurs-Abhaengigkeiten synchronisieren"
-ssh "$ZIEL" "cd $SPRACHKURS_PFAD && uv sync"
+# bash -lc: eine ssh-Sitzung ohne Pseudo-Terminal ist keine Login-Shell und
+# sourct kein .profile/.bashrc — genau dort liegt bei der offiziellen
+# uv-Installation der PATH-Eintrag (~/.local/bin). Ohne bash -lc scheitert
+# "uv sync" mit "command not found". Derselbe PATH-Fallstrick wie in
+# telefon-ai/README.md dokumentiert ("systemd hat nicht den PATH der
+# Login-Shell, ExecStart=uv … scheitert mit 'No such file or directory'").
+ssh "$ZIEL" "bash -lc 'cd $SPRACHKURS_PFAD && uv sync'"
+
+echo "→ sprachkurs-.env pruefen"
+# Ohne die .env auf dem Pi liefe der Dienst mit enable --now sofort gegen
+# eine fehlende Konfiguration und crashloopt — ein erster Deploy soll mit
+# einer klaren Fehlermeldung scheitern, nicht mit einer kaputten Unit.
+ssh "$ZIEL" "test -f $SPRACHKURS_PFAD/.env || { echo 'Fehlt: $SPRACHKURS_PFAD/.env auf dem Pi. Erst anlegen (siehe sprachkurs/.env.example), dann deploy/push.sh erneut ausfuehren.' >&2; exit 1; }"
 
 echo "→ sprachkurs-mcp-Dienst einrichten/aktualisieren (fragt nach dem sudo-Passwort)"
 # Die Unit liegt hier im heim-agent-Repo (deploy/), nicht im sprachkurs-Checkout.
