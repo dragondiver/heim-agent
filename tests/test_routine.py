@@ -78,6 +78,20 @@ def test_faellige_offene_aufgabe_ist_kandidat(db):
     assert [k["id"] for k in routine.kandidaten(db)] == [task_id]
 
 
+def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(db, monkeypatch):
+    monkeypatch.setenv("CLAUDE_SPRACHKURS_FIRE_URL", "https://x/fire")
+    monkeypatch.setenv("CLAUDE_SPRACHKURS_API_KEY", "k")
+    geschossen = []
+    monkeypatch.setattr(routine, "fire", lambda profil: geschossen.append(profil.name) or "url")
+    # nur eine heim-agent-Aufgabe da:
+    db.execute("INSERT INTO tasks (source, agent_type, description) VALUES ('t','research','x')")
+    db.commit()
+    routine.maybe_fire(db, routine.SPRACHKURS)
+    assert geschossen == []          # nichts fuer den Sprachkurs
+    routine.maybe_fire(db, routine.RECHERCHE)
+    assert geschossen == ["recherche"]
+
+
 def test_aufgabe_in_arbeit_ist_kein_kandidat(db):
     _offen(db)
     queue.claim_task(db)
@@ -145,7 +159,7 @@ def test_ein_schuss_fuer_mehrere_aufgaben(db, schuesse, mails):
     """Eine Sitzung leert die ganze Warteschlange — fuenf Aufgaben, ein POST."""
     for _ in range(5):
         _offen(db)
-    assert routine.maybe_fire(db) is not None
+    assert routine.maybe_fire(db, routine.RECHERCHE) is not None
     assert len(schuesse) == 1
     rows = db.execute("SELECT routine_fired_at, routine_fires FROM tasks").fetchall()
     assert all(r[0] is not None and r[1] == 1 for r in rows)
@@ -153,20 +167,20 @@ def test_ein_schuss_fuer_mehrere_aufgaben(db, schuesse, mails):
 
 
 def test_ohne_arbeit_kein_schuss(db, schuesse, mails):
-    assert routine.maybe_fire(db) is None
+    assert routine.maybe_fire(db, routine.RECHERCHE) is None
     assert schuesse == []
 
 
 def test_zweiter_durchlauf_feuert_nicht_nochmal(db, schuesse, mails):
     _offen(db)
-    routine.maybe_fire(db)
-    assert routine.maybe_fire(db) is None
+    routine.maybe_fire(db, routine.RECHERCHE)
+    assert routine.maybe_fire(db, routine.RECHERCHE) is None
     assert len(schuesse) == 1
 
 
 def test_schuss_traegt_kopfzeilen_und_token(db, schuesse, mails):
     _offen(db)
-    routine.maybe_fire(db)
+    routine.maybe_fire(db, routine.RECHERCHE)
     req = schuesse[0]
     assert req.method == "POST"
     assert req.get_header("Authorization") == "Bearer sk-ant-oat01-testtoken"
@@ -179,7 +193,7 @@ def test_schuss_traegt_kopfzeilen_und_token(db, schuesse, mails):
 def test_erfolg_gibt_die_session_url_zurueck(db, schuesse, mails):
     """Die URL ist der Weg nachzusehen, was die Sitzung getan hat."""
     _offen(db)
-    assert routine.maybe_fire(db) == "https://claude.ai/code/session_01ABC"
+    assert routine.maybe_fire(db, routine.RECHERCHE) == "https://claude.ai/code/session_01ABC"
 
 
 # --- Fehlschlaege -----------------------------------------------------------
@@ -188,7 +202,7 @@ def test_fehlschlag_markiert_nicht(db, schuesse, mails):
     """Sonst waere die Aufgabe zehn Minuten gesperrt, ohne dass je jemand lief."""
     _offen(db)
     schuesse.status = 401
-    assert routine.maybe_fire(db) is None
+    assert routine.maybe_fire(db, routine.RECHERCHE) is None
     row = db.execute("SELECT routine_fired_at, routine_fires FROM tasks").fetchone()
     assert row == (None, 0)
 
@@ -197,7 +211,7 @@ def test_fehlschlag_benachrichtigt(db, schuesse, mails):
     """Ein abgelaufener Token schaltet still auf den teuren Notnagel um."""
     _offen(db)
     schuesse.status = 401
-    routine.maybe_fire(db)
+    routine.maybe_fire(db, routine.RECHERCHE)
     assert len(mails) == 1
     assert "Routine" in mails[0][0]
 
@@ -205,19 +219,19 @@ def test_fehlschlag_benachrichtigt(db, schuesse, mails):
 def test_fehlschlag_benachrichtigt_nur_einmal_pro_stunde(db, schuesse, mails):
     _offen(db)
     schuesse.status = 401
-    routine.maybe_fire(db)
-    routine.maybe_fire(db)
+    routine.maybe_fire(db, routine.RECHERCHE)
+    routine.maybe_fire(db, routine.RECHERCHE)
     assert len(mails) == 1
 
 
 def test_nach_einer_stunde_wieder_eine_mail(db, schuesse, mails):
     _offen(db)
     schuesse.status = 401
-    routine.maybe_fire(db)
+    routine.maybe_fire(db, routine.RECHERCHE)
     db.execute("UPDATE heartbeat SET seen_at = now() - interval '61 minutes' "
-               "WHERE name = %s", (routine.FEHLER_MARKE,))
+               "WHERE name = %s", (f"routine_fire_error_{routine.RECHERCHE.name}",))
     db.commit()
-    routine.maybe_fire(db)
+    routine.maybe_fire(db, routine.RECHERCHE)
     assert len(mails) == 2
 
 
@@ -228,7 +242,7 @@ def test_netzausfall_ist_kein_absturz(db, schuesse, mails, monkeypatch):
         raise urllib.error.URLError("kein Netz")
 
     monkeypatch.setattr(routine.urllib.request, "urlopen", kaputt)
-    assert routine.maybe_fire(db) is None
+    assert routine.maybe_fire(db, routine.RECHERCHE) is None
     assert len(mails) == 1
 
 
@@ -242,7 +256,7 @@ def test_ohne_konfiguration_passiert_nichts(db, monkeypatch, mails):
     monkeypatch.setattr(routine.urllib.request, "urlopen",
                         lambda *a, **k: gerufen.append(a))
     _offen(db)
-    assert routine.maybe_fire(db) is None
+    assert routine.maybe_fire(db, routine.RECHERCHE) is None
     assert gerufen == []
     assert mails == []
-    assert routine.konfiguriert() is False
+    assert routine.konfiguriert(routine.RECHERCHE) is False
