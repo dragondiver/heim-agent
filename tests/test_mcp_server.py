@@ -106,10 +106,15 @@ def test_list_zeigt_faelligkeit(tools, db):
 
 
 def test_add_task_mit_termin(tools, db):
+    # Termin dynamisch in der Zukunft: der alte Festwert 2026-08-17T05:00
+    # wurde am 17.08. um 5 Uhr zur Zeitbombe — ab da war er faellig und
+    # der Test kippte von allein.
+    morgen = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
+        hour=5, minute=0, second=0, microsecond=0)
     tools.add_task(description="Wochenrueckblick", deliver_via="email",
-                   deliver_to="florian", scheduled_for="2026-08-17T05:00:00+00:00")
+                   deliver_to="florian", scheduled_for=morgen.isoformat())
     assert queue.claim_task(db) is None  # noch nicht faellig
-    assert "faellig 2026-08-17 05:00" in tools.list_tasks()
+    assert f"faellig {morgen:%Y-%m-%d %H:%M}" in tools.list_tasks()
 
 
 def test_add_task_mit_kaputtem_termin_legt_nichts_an(tools, db):
