@@ -241,6 +241,57 @@ def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     assert antwort.betreff_zerlegen(gesehen["betreff"])[1] == gespeichert
 
 
+def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
+    """R-F5: Karins Ergebnis-Mail ist Camilles Brief, kein Report-Rahmen.
+
+    `agent_type == 'sprachkurs_auswertung'` bekommt einen eigenen Betreff
+    und den blanken `result` als Text — ohne die Beschreibungszeile und
+    ohne das "Ergebnis:"-Geruest, das fuer Recherche-Aufgaben passt, hier
+    aber wie ein Zeugnis um eine freundliche Nachricht wirkt (Spec §4.9).
+    Der Antwort-Token bleibt im Betreff, weil die Antwort-Mail-Funktion
+    daran haengt.
+    """
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an=""):
+        gesehen["betreff"] = subject
+        gesehen["body"] = body
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    monkeypatch.setenv("NOTIFY_REPLY_TO", "reply@example.com")
+    task_id = queue.add_task(db, source="claude", agent_type="sprachkurs_auswertung",
+                             description="Sitzung auswerten", deliver_via="email")
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Bonjour Karin, heute hast du toll ueber "
+                                      "deinen Urlaub gesprochen!")
+
+    assert deliver.deliver_pending(db) == 1
+    assert gesehen["betreff"].startswith(f"Französisch mit Camille [#{task_id}-")
+    assert "Ergebnis:" not in gesehen["body"]
+    assert "Sitzung auswerten" not in gesehen["body"]
+    assert gesehen["body"].startswith("Bonjour Karin, heute hast du toll")
+    assert "antworten" in gesehen["body"]  # der Antwort-Hinweis bleibt
+
+
+def test_research_mail_bleibt_unveraendert(db, monkeypatch):
+    """Gegenprobe: fuer alle anderen agent_type aendert sich kein Byte."""
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an=""):
+        gesehen["betreff"] = subject
+        gesehen["body"] = body
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    task_id = _fertig(db)
+    deliver.deliver_pending(db)
+
+    assert gesehen["betreff"].startswith(f"Aufgabe erledigt [#{task_id}-")
+    assert "Fahrzeit?" in gesehen["body"]
+    assert "Ergebnis:\nZwei Stunden" in gesehen["body"]
+
+
 def test_angenommener_rueckruf_ist_noch_keine_zustellung(db, monkeypatch, mails):
     """Am 14.08. hob jemand ab, hoerte die Rueckfrage — und dann nichts.
 

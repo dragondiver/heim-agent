@@ -137,10 +137,22 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
         "Folgeaufgabe zur selben Sache."
         if ruecklauf else ""
     )
+
+    # R-F5: Karins Ergebnis ist Camilles Brief, kein Report. Formatierung
+    # nach agent_type ist hier legitim — deliver.py bleibt trotzdem
+    # ungefiltert und zustaendig fuer alle Konsumenten (Spec §13); nur das
+    # Aussehen der Mail unterscheidet sich, nicht wer sie bekommt.
+    if task["agent_type"] == "sprachkurs_auswertung":
+        betreff = f"Französisch mit Camille [#{task['id']}-{token}]"
+        text = f"{kopfzeile}{task['result']}{hinweis_antwort}"
+    else:
+        betreff = f"Aufgabe erledigt [#{task['id']}-{token}]"
+        text = f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}" \
+               f"{hinweis_antwort}"
+
     return notify.send(
-        f"Aufgabe erledigt [#{task['id']}-{token}]",
-        f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}"
-        f"{hinweis_antwort}",
+        betreff,
+        text,
         an=task["deliver_to"] or "",
         antwort_an=ruecklauf,
     )

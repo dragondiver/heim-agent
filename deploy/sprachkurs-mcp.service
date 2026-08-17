@@ -1,0 +1,17 @@
+[Unit]
+Description=sprachkurs-mcp (Didaktik-Domäne, zweiter MCP-Server auf diesem Pi)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=florian
+WorkingDirectory=/home/florian/sprachkurs
+EnvironmentFile=/home/florian/sprachkurs/.env
+# systemd hat keinen Login-PATH, deshalb der venv-Pfad direkt, wie bei den
+# Geschwister-Units (home-mcp.service, heim-worker.service).
+ExecStart=/home/florian/sprachkurs/.venv/bin/sprachkurs-mcp
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
