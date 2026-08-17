@@ -8,3 +8,4 @@ __pycache__/
 
 # Lokaler API-Client-Workspace (enthält eigene .env)
 Home Agent/
+.superpowers/
