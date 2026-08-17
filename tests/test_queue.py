@@ -71,3 +71,12 @@ def test_frisch_laufende_aufgabe_bleibt_unangetastet(db):
     _add(db)
     queue.claim_task(db)
     assert queue.claim_task(db) is None  # laeuft gerade, nicht neu vergeben
+
+
+def test_konsument_hat_heim_agent_als_vorgabe(db):
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description) "
+        "VALUES ('test', 'research', 'x')"
+    )
+    db.commit()
+    assert db.execute("SELECT konsument FROM tasks").fetchone()[0] == "heim-agent"

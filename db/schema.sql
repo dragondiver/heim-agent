@@ -70,3 +70,12 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id INT;
 -- public keine Indizes anlegen, und gebraucht wird er nicht — nachgeschlagen
 -- wird ueber Aufgabennummer UND Token, eine Kollision ueber Aufgaben hinweg
 -- waere also folgenlos.
+
+-- Zwei Konsumenten, eine Tabelle (ab 2026-08-17): der Sprachkurs holt und
+-- beendet seine Auswertungen selbst (sprachkurs-MCP), der heim-agent alles
+-- andere. Jeder selektiert POSITIV auf seinen Wert — eine Blockliste
+-- muesste an jeder Selektionsstelle gepflegt werden, und die vergessene
+-- Stelle waere genau die, an der der falsche Agent zugreift.
+-- deliver.py filtert bewusst NICHT: Zustellung ist gemeinsame
+-- Infrastruktur.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS konsument TEXT NOT NULL DEFAULT 'heim-agent';
