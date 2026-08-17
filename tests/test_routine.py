@@ -153,6 +153,46 @@ def test_nach_drei_anlaeufen_wird_nicht_mehr_gefeuert(db):
     assert routine.kandidaten(db) == []
 
 
+# --- Abgestuerzte (geclaimte, nie beendete) Auswertungen --------------------
+
+def test_abgestuerzte_sprachkurs_aufgabe_wird_wieder_kandidat(db):
+    """Eine Sitzung, die 'running' gesetzt und dann nie beendet hat — kein
+    Notnagel im Worker fuer den Sprachkurs, also muss die Routine selbst
+    nachfeuern, sonst waere die Aufgabe fuer immer unsichtbar."""
+    row = db.execute(
+        "INSERT INTO tasks (source, agent_type, description, konsument, "
+        "status, started_at) VALUES ('telefon-ki', 'sprachkurs_auswertung', "
+        "'x', 'sprachkurs', 'running', now() - interval '11 minutes') "
+        "RETURNING id"
+    ).fetchone()
+    db.commit()
+    assert [k["id"] for k in routine.kandidaten(db, konsument="sprachkurs")] == [row[0]]
+
+
+def test_frisch_laufende_sprachkurs_aufgabe_ist_kein_kandidat(db):
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description, konsument, "
+        "status, started_at) VALUES ('telefon-ki', 'sprachkurs_auswertung', "
+        "'x', 'sprachkurs', 'running', now())"
+    )
+    db.commit()
+    assert routine.kandidaten(db, konsument="sprachkurs") == []
+
+
+def test_abgestuerzte_heim_agent_aufgabe_taucht_nicht_fuer_sprachkurs_auf(db):
+    """Der Konsument-Filter gilt auch fuer den Stale-Zweig — sonst saehe die
+    Sprachkurs-Routine fremde (heim-agent) Aufgaben."""
+    _offen(db)
+    queue.claim_task(db)
+    db.execute(
+        "UPDATE tasks SET started_at = now() - interval '11 minutes'"
+    )
+    db.commit()
+    assert routine.kandidaten(db, konsument="sprachkurs") == []
+    # Fuer heim-agent selbst ist sie weiterhin sichtbar:
+    assert len(routine.kandidaten(db, konsument="heim-agent")) == 1
+
+
 # --- Feuern -----------------------------------------------------------------
 
 def test_ein_schuss_fuer_mehrere_aufgaben(db, schuesse, mails):

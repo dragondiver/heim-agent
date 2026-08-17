@@ -90,15 +90,27 @@ def kandidaten(
         return cur.execute(
             """
             SELECT id, description FROM tasks
-            WHERE status = 'queued'
-              AND (scheduled_for IS NULL OR scheduled_for <= now())
-              AND (routine_fired_at IS NULL
-                   OR routine_fired_at < now() - make_interval(mins => %s))
+            WHERE (
+                    (
+                      status = 'queued'
+                      AND (scheduled_for IS NULL OR scheduled_for <= now())
+                      AND (routine_fired_at IS NULL
+                           OR routine_fired_at < now() - make_interval(mins => %s))
+                    )
+                 OR (
+                      -- geclaimt, aber abgestuerzt: eine Sitzung, die 'running'
+                      -- gesetzt und dann nie beendet hat, waere sonst unsichtbar
+                      -- fuer die Routine — kein Notnagel fuer den Sprachkurs wie
+                      -- im Worker (der laeuft nur fuer konsument='heim-agent').
+                      status = 'running'
+                      AND started_at < now() - make_interval(mins => %s)
+                    )
+                  )
               AND routine_fires < %s
               AND konsument = %s
             ORDER BY id
             """,
-            (SPERRE_MINUTEN, MAX_SCHUESSE, konsument),
+            (SPERRE_MINUTEN, SPERRE_MINUTEN, MAX_SCHUESSE, konsument),
         ).fetchall()
 
 

@@ -96,3 +96,18 @@ def test_claim_task_laesst_sprachkurs_aufgaben_liegen(db):
     assert queue.claim_task(db) is None
     # und der Status ist unangetastet:
     assert db.execute("SELECT status FROM tasks").fetchone()[0] == "queued"
+
+
+def test_claim_task_laesst_abgestuerzte_sprachkurs_aufgabe_liegen(db):
+    """Spiegelbild zu routine.kandidaten: der Worker holt sich hier nichts —
+    der Notnagel im Worker gilt nur fuer konsument='heim-agent'. Die
+    Sprachkurs-Routine muss abgestuerzte Sitzungen selbst nachfeuern."""
+    _sprachkurs_task(db)
+    db.execute(
+        "UPDATE tasks SET status = 'running', "
+        "started_at = now() - interval '%s minutes'"
+        % (queue.STALE_RUNNING_MINUTES + 5)
+    )
+    db.commit()
+    assert queue.claim_task(db) is None
+    assert db.execute("SELECT status FROM tasks").fetchone()[0] == "running"
