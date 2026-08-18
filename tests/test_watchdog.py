@@ -5,6 +5,7 @@ aufgefallen: der Connector mit 404, der stehende Worker, das Ergebnis, das
 nie ankam.
 """
 import urllib.error
+from typing import Any
 
 import pytest
 
@@ -25,9 +26,16 @@ def mails(monkeypatch):
 
 @pytest.fixture
 def kein_mcp(monkeypatch):
-    """Ohne Konfiguration prueft der Waechter den Connector nicht."""
+    """Ohne Konfiguration prueft der Waechter keinen der beiden Connectoren.
+
+    Beide MCP_*-Paare raeumen, sonst wuerde ein in der echten .env
+    konfigurierter Sprachkurs-Connector Tests stoeren, die mit ihm gar
+    nichts zu tun haben.
+    """
     monkeypatch.delenv("MCP_PUBLIC_HOST", raising=False)
     monkeypatch.delenv("MCP_SECRET", raising=False)
+    monkeypatch.delenv("SPRACHKURS_MCP_PUBLIC_HOST", raising=False)
+    monkeypatch.delenv("SPRACHKURS_MCP_SECRET", raising=False)
 
 
 def _puls(db, alter_minuten=0):
@@ -107,6 +115,59 @@ def test_connector_offline_wird_gemeldet(db, monkeypatch, mcp_env):
     assert "wd_mcp" in dict(watchdog.pruefe(db))
 
 
+# --- Zweiter MCP-Probe (Sprachkurs) ------------------------------------------
+
+@pytest.fixture
+def sprachkurs_mcp_env(monkeypatch):
+    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", "raspi.example.ts.net")
+    monkeypatch.setenv("SPRACHKURS_MCP_SECRET", "geheim456")
+
+
+def test_ohne_sprachkurs_konfiguration_kein_befund(db, kein_mcp):
+    """Nicht konfiguriert ist bei beiden Connectoren kein Ausfall."""
+    _puls(db, 1)
+    assert watchdog.pruefe(db) == []
+
+
+def test_sprachkurs_mcp_404_wird_gemeldet(db, monkeypatch, kein_mcp, sprachkurs_mcp_env):
+    _puls(db, 1)
+
+    def fake(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    befunde = dict(watchdog.pruefe(db))
+    assert "wd_mcp_sprachkurs" in befunde
+    assert "404" in befunde["wd_mcp_sprachkurs"]
+    assert "SPRACHKURS_MCP_SECRET" in befunde["wd_mcp_sprachkurs"]
+
+
+def test_beide_mcp_connectoren_werden_unabhaengig_geprueft(
+    db, monkeypatch, mcp_env, sprachkurs_mcp_env
+):
+    """Ein toter Sprachkurs-Connector darf den Recherche-Connector nicht verdecken."""
+    _puls(db, 1)
+
+    def fake(req, timeout=None):
+        if "geheim456" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 500, "Boom", {}, None)
+
+        class Antwort:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        return Antwort()
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    marken = [m for m, _ in watchdog.pruefe(db)]
+    assert marken == ["wd_mcp_sprachkurs"]
+
+
 # --- Liegengebliebenes ------------------------------------------------------
 
 def test_unzustellbares_ergebnis_wird_gemeldet(db, kein_mcp):
@@ -178,7 +239,9 @@ def test_eine_kaputte_pruefung_reisst_die_anderen_nicht_mit(db, monkeypatch, kei
 
     monkeypatch.setattr(watchdog, "_mcp", kaputt)
     marken = [m for m, _ in watchdog.pruefe(db)]
-    assert marken == ["wd_puls", "wd_mcp"]
+    # Beide MCP-Probes rufen dieselbe (jetzt kaputte) Funktion —
+    # entsprechend faellt keine der drei Pruefungen unter den Tisch.
+    assert marken == ["wd_puls", "wd_mcp", "wd_mcp_sprachkurs"]
 
 
 # --- Der Waechter wird selbst bewacht ---------------------------------------
@@ -195,6 +258,47 @@ def test_watchdog_einheit_meldet_eigenes_scheitern():
 
     alarm = Path("deploy/heim-alarm@.service").read_text()
     assert "heim_agent.alarm" in alarm
+
+
+class _FakeConn:
+    """Steht fuer die psycopg-Verbindung — main() soll sie nie wirklich oeffnen."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _main_umgebung(monkeypatch, *, konfiguriert: bool):
+    monkeypatch.setenv("TASKS_DATABASE_URL", "postgresql://irrelevant/db")
+    if konfiguriert:
+        monkeypatch.setenv("CLAUDE_ROUTINE_FIRE_URL", "https://example.com/fire")
+        monkeypatch.setenv("CLAUDE_ROUTINE_API_KEY", "geheim")
+    else:
+        monkeypatch.delenv("CLAUDE_ROUTINE_FIRE_URL", raising=False)
+        monkeypatch.delenv("CLAUDE_ROUTINE_API_KEY", raising=False)
+    monkeypatch.delenv("CLAUDE_SPRACHKURS_FIRE_URL", raising=False)
+    monkeypatch.delenv("CLAUDE_SPRACHKURS_API_KEY", raising=False)
+    monkeypatch.setattr(watchdog.psycopg, "connect", lambda *a, **k: _FakeConn())
+    laeufe: list[Any] = []
+    monkeypatch.setattr(watchdog, "lauf", lambda conn, notifier=None: laeufe.append(conn) or 0)
+    return laeufe
+
+
+def test_main_laeuft_ohne_fehler_wenn_konfiguriert(monkeypatch):
+    """Der eigentliche Fehler: main() rief routine.konfiguriert() ohne Profil
+    und starb an jedem Lauf mit TypeError, bevor ueberhaupt etwas geprueft
+    wurde — der zweite stumm kaputte Einstiegspunkt dieser Codebase."""
+    laeufe = _main_umgebung(monkeypatch, konfiguriert=True)
+    watchdog.main()
+    assert len(laeufe) == 1
+
+
+def test_main_laeuft_ohne_fehler_wenn_unkonfiguriert(monkeypatch):
+    laeufe = _main_umgebung(monkeypatch, konfiguriert=False)
+    watchdog.main()
+    assert len(laeufe) == 1
 
 
 def test_alarm_schickt_mail_mit_log(monkeypatch):

@@ -71,3 +71,43 @@ def test_frisch_laufende_aufgabe_bleibt_unangetastet(db):
     _add(db)
     queue.claim_task(db)
     assert queue.claim_task(db) is None  # laeuft gerade, nicht neu vergeben
+
+
+def test_konsument_hat_heim_agent_als_vorgabe(db):
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description) "
+        "VALUES ('test', 'research', 'x')"
+    )
+    db.commit()
+    assert db.execute("SELECT konsument FROM tasks").fetchone()[0] == "heim-agent"
+
+
+def _sprachkurs_task(db):
+    db.execute(
+        "INSERT INTO tasks (source, agent_type, description, konsument) "
+        "VALUES ('telefon-ki', 'sprachkurs_auswertung', 'Sitzung auswerten', "
+        "'sprachkurs')"
+    )
+    db.commit()
+
+
+def test_claim_task_laesst_sprachkurs_aufgaben_liegen(db):
+    _sprachkurs_task(db)
+    assert queue.claim_task(db) is None
+    # und der Status ist unangetastet:
+    assert db.execute("SELECT status FROM tasks").fetchone()[0] == "queued"
+
+
+def test_claim_task_laesst_abgestuerzte_sprachkurs_aufgabe_liegen(db):
+    """Spiegelbild zu routine.kandidaten: der Worker holt sich hier nichts —
+    der Notnagel im Worker gilt nur fuer konsument='heim-agent'. Die
+    Sprachkurs-Routine muss abgestuerzte Sitzungen selbst nachfeuern."""
+    _sprachkurs_task(db)
+    db.execute(
+        "UPDATE tasks SET status = 'running', "
+        "started_at = now() - interval '%s minutes'"
+        % (queue.STALE_RUNNING_MINUTES + 5)
+    )
+    db.commit()
+    assert queue.claim_task(db) is None
+    assert db.execute("SELECT status FROM tasks").fetchone()[0] == "running"

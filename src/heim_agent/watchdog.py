@@ -61,15 +61,20 @@ def _puls(conn: psycopg.Connection) -> str | None:
     return None
 
 
-def _mcp() -> str | None:
+def _mcp(host_env: str = "MCP_PUBLIC_HOST", secret_env: str = "MCP_SECRET",
+         marker: str = "MCP") -> str | None:
     """Antwortet der Connector auf der Adresse, die claude.ai kennt?
 
     Am 14.08. war der geheime Pfad geaendert und der Dienst neu gestartet
     worden, waehrend im Connector der alte stand. Jede Anfrage bekam 404 —
     eine Stunde lang, ohne dass etwas davon irgendwo auftauchte.
+
+    host_env/secret_env/marker sind parametrisiert, weil es inzwischen zwei
+    MCP-Connectoren gibt (Recherche und Sprachkurs) — derselbe Ausfallmodus
+    kann beide treffen, und beide sollen denselben Notnagel haben.
     """
-    host = os.environ.get("MCP_PUBLIC_HOST", "")
-    secret = os.environ.get("MCP_SECRET", "")
+    host = os.environ.get(host_env, "")
+    secret = os.environ.get(secret_env, "")
     if not host or not secret:
         return None  # nicht konfiguriert ist kein Ausfall
     url = f"https://{host}/{secret}/mcp"
@@ -97,11 +102,11 @@ def _mcp() -> str | None:
         grund = f"nicht erreichbar ({e})"
 
     return (
-        f"Der MCP-Connector antwortet nicht wie erwartet: {grund}.\n\n"
+        f"Der {marker}-Connector antwortet nicht wie erwartet: {grund}.\n\n"
         "In claude.ai sieht das aus, als waere der Server tot. Haeufigste "
-        "Ursache: MCP_SECRET wurde geaendert, im Connector steht noch der "
+        f"Ursache: {secret_env} wurde geaendert, im Connector steht noch der "
         "alte Pfad. Die richtige URL steht auf dem Pi:\n"
-        "  cd heim-agent && . ./.env && echo \"https://$MCP_PUBLIC_HOST/$MCP_SECRET/mcp\"\n\n"
+        f"  cd heim-agent && . ./.env && echo \"https://${host_env}/${secret_env}/mcp\"\n\n"
         "Pruefen: systemctl status home-mcp; tailscale funnel status"
     )
 
@@ -157,6 +162,9 @@ def pruefe(conn: psycopg.Connection) -> list[tuple[str, str]]:
     for marke, pruefung in (
         ("wd_puls", lambda: _puls(conn)),
         ("wd_mcp", _mcp),
+        ("wd_mcp_sprachkurs", lambda: _mcp(
+            "SPRACHKURS_MCP_PUBLIC_HOST", "SPRACHKURS_MCP_SECRET", "Sprachkurs-MCP"
+        )),
         ("wd_liegengeblieben", lambda: _liegengeblieben(conn)),
     ):
         try:
@@ -191,10 +199,15 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    # Nur damit klar ist, dass der Wert benutzt wird — der Trigger gehoert
-    # zur Kette, die hier ueberwacht wird.
-    if not routine.konfiguriert():
+    # Seit Task 3 nimmt konfiguriert() ein Profil — der alte Aufruf ohne
+    # Argument warf hier bei jedem Lauf eine TypeError, bevor ueberhaupt
+    # etwas geprueft wurde. Der Waechter war damit tot, genau der zweite
+    # stumm gebrochene Einstiegspunkt in dieser Codebase.
+    aktive = [p.name for p in routine.PROFILE if routine.konfiguriert(p)]
+    if not aktive:
         log.info("Hinweis: keine Routine konfiguriert")
+    else:
+        log.info("Aktive Routinen: %s", ", ".join(aktive))
     with psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=15) as conn:
         lauf(conn)
 

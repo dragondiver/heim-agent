@@ -22,7 +22,7 @@ def mails(monkeypatch):
     class Kasten(list):
         ok = True
 
-        def send(self, subject, body, an="", antwort_an=""):
+        def send(self, subject, body, an="", antwort_an="", praefix=True):
             self.append((subject, body))
             return self.ok
 
@@ -213,7 +213,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
     """
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an=""):
+    def fake(subject, body, an="", antwort_an="", praefix=True):
         gesehen["an"] = an
         gesehen["betreff"] = subject
         return True
@@ -227,7 +227,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
 def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an=""):
+    def fake(subject, body, an="", antwort_an="", praefix=True):
         gesehen["betreff"] = subject
         return True
 
@@ -239,6 +239,57 @@ def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     assert antwort.betreff_zerlegen(gesehen["betreff"])[0] == task_id
     gespeichert = queue.get_task(db, task_id)["reply_token"]
     assert antwort.betreff_zerlegen(gesehen["betreff"])[1] == gespeichert
+
+
+def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
+    """R-F5/§4.9: Karins Ergebnis-Mail ist Camilles Brief, kein Report-Rahmen.
+
+    `agent_type == 'sprachkurs_auswertung'` bekommt einen eigenen, blanken
+    Betreff und den blanken `result` als Text — ohne Beschreibungszeile, ohne
+    das "Ergebnis:"-Geruest. Der Reply-Flow ist fuer Karin geschlossen: kein
+    Token im Betreff, kein Antwort-Hinweis, kein "[Heim-Agent] "-Praefix.
+    """
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True):
+        gesehen["betreff"] = subject
+        gesehen["body"] = body
+        gesehen["praefix"] = praefix
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    monkeypatch.setenv("NOTIFY_REPLY_TO", "reply@example.com")
+    task_id = queue.add_task(db, source="claude", agent_type="sprachkurs_auswertung",
+                             description="Sitzung auswerten", deliver_via="email")
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Bonjour Karin, heute hast du toll ueber "
+                                      "deinen Urlaub gesprochen!")
+
+    assert deliver.deliver_pending(db) == 1
+    assert gesehen["betreff"] == "Französisch mit Camille"
+    assert "Ergebnis:" not in gesehen["body"]
+    assert "Sitzung auswerten" not in gesehen["body"]
+    assert gesehen["body"].startswith("Bonjour Karin, heute hast du toll")
+    assert "antworten" not in gesehen["body"]  # der Antwort-Hinweis ist weg
+    assert gesehen["praefix"] is False
+
+
+def test_research_mail_bleibt_unveraendert(db, monkeypatch):
+    """Gegenprobe: fuer alle anderen agent_type aendert sich kein Byte."""
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True):
+        gesehen["betreff"] = subject
+        gesehen["body"] = body
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    task_id = _fertig(db)
+    deliver.deliver_pending(db)
+
+    assert gesehen["betreff"].startswith(f"Aufgabe erledigt [#{task_id}-")
+    assert "Fahrzeit?" in gesehen["body"]
+    assert "Ergebnis:\nZwei Stunden" in gesehen["body"]
 
 
 def test_angenommener_rueckruf_ist_noch_keine_zustellung(db, monkeypatch, mails):

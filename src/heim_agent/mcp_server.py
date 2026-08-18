@@ -42,13 +42,16 @@ PERSONEN = {"florian", "karin"}
 # sofort ab, statt dass das Telefon spaeter stumm auf die Standardstimme
 # zurueckfaellt.
 # "Java-Entwickler aus Indien" fehlt bewusst: Ravi soll nicht anrufen.
+# Berlinerin ist seit 2026-08-17 raus: Ziffer 3 ist jetzt der
+# Franzoesischkurs, und Camille (die neue Figur dort) traegt keine
+# Botenauftraege aus — sie ersetzt Berlinerin nicht (Plan-2-Ruling).
 ROLLEN = {
-    "Hamburger", "Schwabe", "Berlinerin", "Verrückter Professor", "Gärtnerin",
+    "Hamburger", "Schwabe", "Verrückter Professor", "Gärtnerin",
     "Französischer Koch", "Tech-Enthusiast", "Künstliche Intelligenz",
 }
 # Leerer String zuerst: das ist die Vorgabe "keine bestimmte Figur".
 Figur = Literal[
-    "", "Hamburger", "Schwabe", "Berlinerin", "Verrückter Professor",
+    "", "Hamburger", "Schwabe", "Verrückter Professor",
     "Gärtnerin", "Französischer Koch", "Tech-Enthusiast",
     "Künstliche Intelligenz",
 ]
@@ -197,12 +200,12 @@ def complete_task(task_id: int, result: str, role_name: Figur = "") -> str:
 
     role_name: WER es am Telefon vorliest. Waehl die Figur zum Thema —
     Hamburger (Wetter, Klima, Wirtschaft), Schwabe (Stuttgart und
-    Baden-Wuerttemberg, auch Kultur dort), Berlinerin (Kultur, Wirtschaft,
-    Politik ueberregional), Verrückter Professor (Wissenschaft, Geschichte),
-    Gärtnerin (Pflanzen, Garten, Haus), Französischer Koch (Essen, Trinken,
-    Rezepte, Urlaub), Tech-Enthusiast (Technik, Computer, Programmieren),
-    Künstliche Intelligenz (alles andere). Bei oertlichem Bezug entscheidet
-    der Ort. Im Zweifel leer lassen.
+    Baden-Wuerttemberg, auch Kultur dort), Verrückter Professor
+    (Wissenschaft, Geschichte), Gärtnerin (Pflanzen, Garten, Haus),
+    Französischer Koch (Essen, Trinken, Rezepte, Urlaub), Tech-Enthusiast
+    (Technik, Computer, Programmieren), Künstliche Intelligenz (alles
+    andere). Bei oertlichem Bezug entscheidet der Ort. Im Zweifel leer
+    lassen.
     """
     if role_name and role_name not in ROLLEN:
         return (

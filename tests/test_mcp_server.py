@@ -1,11 +1,13 @@
 import os
 from datetime import datetime, timedelta, timezone
+from typing import get_args
 
 import psycopg
 import pytest
 
 import heim_agent.mcp_server as srv
 from heim_agent import queue
+from heim_agent.mcp_server import Figur
 
 
 @pytest.fixture
@@ -106,10 +108,15 @@ def test_list_zeigt_faelligkeit(tools, db):
 
 
 def test_add_task_mit_termin(tools, db):
+    # Termin dynamisch in der Zukunft: der alte Festwert 2026-08-17T05:00
+    # wurde am 17.08. um 5 Uhr zur Zeitbombe — ab da war er faellig und
+    # der Test kippte von allein.
+    morgen = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
+        hour=5, minute=0, second=0, microsecond=0)
     tools.add_task(description="Wochenrueckblick", deliver_via="email",
-                   deliver_to="florian", scheduled_for="2026-08-17T05:00:00+00:00")
+                   deliver_to="florian", scheduled_for=morgen.isoformat())
     assert queue.claim_task(db) is None  # noch nicht faellig
-    assert "faellig 2026-08-17 05:00" in tools.list_tasks()
+    assert f"faellig {morgen:%Y-%m-%d %H:%M}" in tools.list_tasks()
 
 
 def test_add_task_mit_kaputtem_termin_legt_nichts_an(tools, db):
@@ -182,3 +189,16 @@ def test_unbekannte_rolle_aendert_nichts(tools, db):
     out = tools.complete_task(task_id=tid, result="y", role_name="Gaertnerin")
     assert "keine bekannte Figur" in out
     assert queue.get_task(db, tid)["status"] == "running"
+
+
+def test_berlinerin_ist_keine_bekannte_figur_mehr(tools, db):
+    """Ziffer 3 ist seit 2026-08-17 der Sprachkurs — Berlinerin ist raus,
+    und Camille (die neue Figur des Sprachkurses) traegt keine
+    Botenauftraege aus (Plan-2-Ruling)."""
+    tid = queue.add_task(db, source="claude", agent_type="research",
+                         description="x", deliver_via="callback")
+    tools.claim_task()
+    out = tools.complete_task(task_id=tid, result="y", role_name="Berlinerin")
+    assert "keine bekannte Figur" in out
+    assert queue.get_task(db, tid)["status"] == "running"
+    assert "Camille" not in get_args(Figur)

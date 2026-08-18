@@ -137,12 +137,32 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
         "Folgeaufgabe zur selben Sache."
         if ruecklauf else ""
     )
+
+    # R-F5: Karins Ergebnis ist Camilles Brief, kein Report. Formatierung
+    # nach agent_type ist hier legitim — deliver.py bleibt trotzdem
+    # ungefiltert und zustaendig fuer alle Konsumenten (Spec §13); nur das
+    # Aussehen der Mail unterscheidet sich, nicht wer sie bekommt.
+    #
+    # §4.9: Der Reply-Flow wird fuer Karin bewusst geschlossen — Antworten auf
+    # ihre Mails werden nicht mehr zur Folgeaufgabe (siehe antwort.py). Also
+    # gehoert weder der Antwort-Hinweis noch der Token sichtbar in ihren
+    # Brief: kein Betreff mit technischer Marke, kein "[Heim-Agent] "-Praefix.
+    if task["agent_type"] == "sprachkurs_auswertung":
+        betreff = "Französisch mit Camille"
+        text = f"{kopfzeile}{task['result']}"
+        praefix = False
+    else:
+        betreff = f"Aufgabe erledigt [#{task['id']}-{token}]"
+        text = f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}" \
+               f"{hinweis_antwort}"
+        praefix = True
+
     return notify.send(
-        f"Aufgabe erledigt [#{task['id']}-{token}]",
-        f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}"
-        f"{hinweis_antwort}",
+        betreff,
+        text,
         an=task["deliver_to"] or "",
         antwort_an=ruecklauf,
+        praefix=praefix,
     )
 
 

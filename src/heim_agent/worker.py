@@ -174,16 +174,19 @@ def main() -> None:
     # Einmal beim Start, nicht bei jedem Durchlauf: ohne Routine laeuft der
     # Aufbau wie frueher weiter, nur eben auf einen Zeitplan in Cowork
     # angewiesen. Das soll man sehen, ohne danach suchen zu muessen.
-    if routine.konfiguriert():
+    aktive_profile = [p for p in routine.PROFILE if routine.konfiguriert(p)]
+    if aktive_profile:
         log.info(
-            "Routine-Ausloesung aktiv: hoechstens ein Schuss je Aufgabe "
-            "alle %d min, danach %d Anlaeufe",
+            "Routine-Ausloesung aktiv fuer: %s — hoechstens ein Schuss je "
+            "Aufgabe alle %d min, danach %d Anlaeufe",
+            ", ".join(p.name for p in aktive_profile),
             routine.SPERRE_MINUTEN, routine.MAX_SCHUESSE,
         )
     else:
         log.warning(
             "Keine Routine konfiguriert (CLAUDE_ROUTINE_FIRE_URL / "
-            "CLAUDE_ROUTINE_API_KEY) — Cowork muss selbst nachschauen"
+            "CLAUDE_ROUTINE_API_KEY, CLAUDE_SPRACHKURS_FIRE_URL / "
+            "CLAUDE_SPRACHKURS_API_KEY) — Cowork muss selbst nachschauen"
         )
     if antwort.konfiguriert():
         log.info("Mail-Antworten werden abgeholt (Token %d Tage gueltig)",
@@ -207,8 +210,10 @@ def main() -> None:
                 if nach:
                     log.info("%d Folgeaufgabe(n) aus Mail-Antworten", nach)
                 # Dann Cowork holen, falls Arbeit da ist. Das ist der Weg,
-                # auf dem Aufgaben normalerweise bearbeitet werden.
-                routine.maybe_fire(conn)
+                # auf dem Aufgaben normalerweise bearbeitet werden — je
+                # konfiguriertem Profil ein eigener Schuss.
+                for profil in routine.PROFILE:
+                    routine.maybe_fire(conn, profil)
                 # Und erst zuletzt einspringen, falls etwas liegengeblieben
                 # ist — der teure Weg kommt nach allen guenstigen.
                 while run_once(

@@ -23,6 +23,7 @@ import logging
 import os
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
@@ -31,6 +32,23 @@ from psycopg.rows import dict_row
 from heim_agent import notify
 
 log = logging.getLogger("routine")
+
+
+@dataclass(frozen=True)
+class RoutineProfil:
+    """Eine Routine ist Fire-URL + Token + Konsument — je Profil eigene."""
+
+    name: str          # fuer Logzeilen und FEHLER_MARKE-Suffix
+    url_env: str
+    key_env: str
+    konsument: str
+
+
+RECHERCHE = RoutineProfil("recherche", "CLAUDE_ROUTINE_FIRE_URL",
+                          "CLAUDE_ROUTINE_API_KEY", "heim-agent")
+SPRACHKURS = RoutineProfil("sprachkurs", "CLAUDE_SPRACHKURS_FIRE_URL",
+                           "CLAUDE_SPRACHKURS_API_KEY", "sprachkurs")
+PROFILE = (RECHERCHE, SPRACHKURS)
 
 # Die Schnittstelle ist ausdruecklich experimentell und kann sich aendern.
 # Tragfaehig ist sie nur, weil der Notnagel im Worker jeden Ausfall abfaengt.
@@ -46,33 +64,59 @@ SPERRE_MINUTEN = 10
 MAX_SCHUESSE = 3
 
 # Ein abgelaufener Token wuerde sonst im Minutentakt Mails erzeugen.
+# Je Profil eine eigene Marke — sonst wuerde die Fehlerstille der einen
+# Routine die Alarme der anderen mit verschlucken.
 FEHLER_MARKE = "routine_fire_error"
 FEHLER_STILLE_MINUTEN = 60
 
 
-def konfiguriert() -> bool:
-    return bool(os.environ.get("CLAUDE_ROUTINE_FIRE_URL")
-                and os.environ.get("CLAUDE_ROUTINE_API_KEY"))
+def konfiguriert(profil: RoutineProfil) -> bool:
+    return bool(os.environ.get(profil.url_env) and os.environ.get(profil.key_env))
 
 
-def kandidaten(conn: psycopg.Connection) -> list[dict[str, Any]]:
+def kandidaten(
+    conn: psycopg.Connection, konsument: str = "heim-agent"
+) -> list[dict[str, Any]]:
     """Faellige Aufgaben, fuer die gerade kein Schuss unterwegs ist.
 
     Aufgaben in Bearbeitung stehen auf 'running' und fallen damit von selbst
     heraus — eine zusaetzliche Pruefung darauf braucht es nicht.
+
+    konsument filtert positiv auf den Bearbeiter — die Vorgabe 'heim-agent'
+    haelt bestehende Aufrufer unveraendert; kuenftige Konsumenten (etwa der
+    Sprachkurs) uebergeben ihren eigenen Wert.
     """
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
             SELECT id, description FROM tasks
-            WHERE status = 'queued'
-              AND (scheduled_for IS NULL OR scheduled_for <= now())
-              AND (routine_fired_at IS NULL
-                   OR routine_fired_at < now() - make_interval(mins => %s))
+            WHERE (
+                    (
+                      status = 'queued'
+                      AND (scheduled_for IS NULL OR scheduled_for <= now())
+                      AND (routine_fired_at IS NULL
+                           OR routine_fired_at < now() - make_interval(mins => %s))
+                    )
+                 OR (
+                      -- geclaimt, aber abgestuerzt: eine Sitzung, die 'running'
+                      -- gesetzt und dann nie beendet hat, waere sonst unsichtbar
+                      -- fuer die Routine — kein Notnagel fuer den Sprachkurs wie
+                      -- im Worker (der laeuft nur fuer konsument='heim-agent').
+                      -- Auch ein haengengebliebener Auftrag wird im Sperr-Takt
+                      -- beschossen, nicht im Poll-Takt — sonst verbrennt er
+                      -- seine drei Schuesse in Minuten, lange bevor die erste
+                      -- Routine-Sitzung ihn ueberhaupt reklamieren konnte.
+                      status = 'running'
+                      AND started_at < now() - make_interval(mins => %s)
+                      AND (routine_fired_at IS NULL
+                           OR routine_fired_at < now() - make_interval(mins => %s))
+                    )
+                  )
               AND routine_fires < %s
+              AND konsument = %s
             ORDER BY id
             """,
-            (SPERRE_MINUTEN, MAX_SCHUESSE),
+            (SPERRE_MINUTEN, SPERRE_MINUTEN, SPERRE_MINUTEN, MAX_SCHUESSE, konsument),
         ).fetchall()
 
 
@@ -85,18 +129,18 @@ def markieren(conn: psycopg.Connection, ids: list[int]) -> None:
     conn.commit()
 
 
-def fire() -> str | None:
+def fire(profil: RoutineProfil) -> str | None:
     """Die Routine ausloesen. Rueckgabe: die Session-URL, sonst None.
 
     Nie werfen — ein gescheiterter Schuss darf den Worker nicht anhalten,
     er hat noch zuzustellen.
     """
-    url = os.environ["CLAUDE_ROUTINE_FIRE_URL"]
+    url = os.environ[profil.url_env]
     req = urllib.request.Request(
         url,
         data=b"{}",
         headers={
-            "Authorization": f"Bearer {os.environ['CLAUDE_ROUTINE_API_KEY']}",
+            "Authorization": f"Bearer {os.environ[profil.key_env]}",
             "anthropic-version": VERSION,
             "anthropic-beta": BETA,
             "Content-Type": "application/json",
@@ -122,27 +166,30 @@ def fire() -> str | None:
         return None
 
 
-def _fehler_melden(conn: psycopg.Connection, notifier, anzahl: int) -> None:
+def _fehler_melden(
+    conn: psycopg.Connection, profil: RoutineProfil, notifier, anzahl: int
+) -> None:
     """Hoechstens eine Mail pro Stunde — sonst wird aus einem abgelaufenen
     Token ein volles Postfach, und die eine wichtige Mail geht darin unter.
     """
+    marke = f"{FEHLER_MARKE}_{profil.name}"
     row = conn.execute(
         "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = %s",
-        (FEHLER_MARKE,),
+        (marke,),
     ).fetchone()
     if row is not None and row[0] < FEHLER_STILLE_MINUTEN * 60:
         return
     conn.execute(
         "INSERT INTO heartbeat (name, seen_at) VALUES (%s, now()) "
         "ON CONFLICT (name) DO UPDATE SET seen_at = now()",
-        (FEHLER_MARKE,),
+        (marke,),
     )
     conn.commit()
     notifier(
         "Routine laesst sich nicht ausloesen",
         f"{anzahl} Aufgabe(n) warten, aber der Schuss auf die Cowork-Routine "
-        "schlaegt fehl.\n\n"
-        "Haeufigste Ursache: der OAuth-Token in CLAUDE_ROUTINE_API_KEY ist "
+        f"'{profil.name}' schlaegt fehl.\n\n"
+        f"Haeufigste Ursache: der OAuth-Token in {profil.key_env} ist "
         "abgelaufen.\n\n"
         "Achtung: Es bleibt nichts liegen — nach 30 Minuten erledigt der "
         "Worker die Aufgaben selbst ueber die API. Das kostet Geld und "
@@ -151,21 +198,24 @@ def _fehler_melden(conn: psycopg.Connection, notifier, anzahl: int) -> None:
     )
 
 
-def maybe_fire(conn: psycopg.Connection, notifier=None) -> str | None:
+def maybe_fire(
+    conn: psycopg.Connection, profil: RoutineProfil, notifier=None
+) -> str | None:
     """Feuern, falls Arbeit da ist. Rueckgabe: die Session-URL, sonst None."""
-    if not konfiguriert():
+    if not konfiguriert(profil):
         return None
-    offen = kandidaten(conn)
+    offen = kandidaten(conn, konsument=profil.konsument)
     if not offen:
         return None
 
-    session = fire()
+    session = fire(profil)
     if session is None:
-        _fehler_melden(conn, notifier or notify.send, len(offen))
+        _fehler_melden(conn, profil, notifier or notify.send, len(offen))
         return None
 
     # Erst nach dem Erfolg markieren: ein Fehlschlag darf die Aufgaben nicht
     # zehn Minuten sperren, ohne dass je eine Sitzung lief.
     markieren(conn, [t["id"] for t in offen])
-    log.info("Routine ausgeloest fuer %d Aufgabe(n): %s", len(offen), session or "—")
+    log.info("Routine '%s' ausgeloest fuer %d Aufgabe(n): %s",
+              profil.name, len(offen), session or "—")
     return session
