@@ -78,7 +78,10 @@ def test_faellige_offene_aufgabe_ist_kandidat(db):
     assert [k["id"] for k in routine.kandidaten(db)] == [task_id]
 
 
-def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(db, monkeypatch):
+def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(
+        db, monkeypatch, routine_env):
+    # routine_env setzt CLAUDE_ROUTINE_* — lokal stand das zufaellig in
+    # der .env, auf dem CI-Runner nicht: dort feuerte RECHERCHE nie.
     monkeypatch.setenv("CLAUDE_SPRACHKURS_FIRE_URL", "https://x/fire")
     monkeypatch.setenv("CLAUDE_SPRACHKURS_API_KEY", "k")
     geschossen = []
