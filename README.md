@@ -49,3 +49,22 @@ Die `.env` von `sprachkurs` auf dem Pi braucht eigene Werte —
 `TASKS_DATABASE_URL` (dieselbe Queue wie hier), `SPRACHKURS_MCP_SECRET`,
 `SPRACHKURS_MCP_PORT` und `SPRACHKURS_MCP_PUBLIC_HOST`. Sie ist git-ignored
 wie die von `heim-agent` und wird nicht von diesem Repo verwaltet.
+
+Öffentlich erreichbar ist der Sprachkurs-MCP über denselben
+Tailscale-Funnel wie `home-mcp` — als Pfad auf Port 443 eingehängt, nicht
+als eigener Port:
+
+```
+tailscale funnel --bg --set-path /sprachkurs http://127.0.0.1:8766
+```
+
+Die Connector-URL für claude.ai lautet damit
+`https://<PUBLIC_HOST>/sprachkurs/<SPRACHKURS_MCP_SECRET>/mcp` (Tailscale
+streift den Pfad-Präfix ab, der Server merkt nichts davon). Ein eigener
+Funnel-Port wie 8443 funktioniert **nicht**: claude.ai erreicht
+Custom-Connectoren nur über Port 443 — von außen sieht der Server dann gar
+keine Anfragen. Der Funnel-Eintrag überlebt Neustarts, `push.sh` muss ihn
+nicht setzen. Wenn claude.ai beim Anlegen trotzdem „no tools available"
+meldet, obwohl `curl` gegen die URL die Tool-Liste liefert: Connector
+löschen und neu anlegen — der Anlege-Flow ist derzeit launisch
+(anthropics/claude-ai-mcp#552).
