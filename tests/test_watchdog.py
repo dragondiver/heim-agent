@@ -315,3 +315,45 @@ def test_alarm_schickt_mail_mit_log(monkeypatch):
 
     assert "heim-watchdog.service" in gesendet[0][0]
     assert "Exit 2" in gesendet[0][1]
+
+
+def _alarm_umgebung(monkeypatch, antworten):
+    """Alarm mit vorgegebener Folge von send-Ergebnissen; Pausen werden gezaehlt."""
+    from heim_agent import alarm
+
+    ergebnisse = list(antworten)
+    aufrufe, pausen = [], []
+    monkeypatch.setattr(alarm.notify, "send",
+                        lambda b, t: aufrufe.append(b) or ergebnisse.pop(0))
+    monkeypatch.setattr(alarm.time, "sleep", lambda s: pausen.append(s))
+    monkeypatch.setattr(alarm.sys, "argv", ["alarm", "heim-watchdog.service"])
+    monkeypatch.setattr(alarm.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"stdout": "Exit 2"})())
+    return alarm, aufrufe, pausen
+
+
+def test_alarm_versucht_es_nach_netzfehler_erneut(monkeypatch):
+    """Am 05.09. fiel das DNS der Fritzbox eine Minute aus. Der Watchdog kam
+    zehn Minuten spaeter wieder, der Alarm nicht — ein Versuch, eine Logzeile,
+    Exit 0. Ein kurzer Aussetzer darf die Meldung nicht verschlucken."""
+    alarm, aufrufe, pausen = _alarm_umgebung(monkeypatch, [False, False, True])
+
+    alarm.main()
+
+    assert len(aufrufe) == 3
+    assert pausen == [30, 60]
+
+
+def test_alarm_endet_laut_wenn_alle_versuche_scheitern(monkeypatch):
+    """Scheitert auch der letzte Versuch, muss die Unit auf failed stehen —
+    Exit 0 waere ein stiller Fehlerpfad."""
+    import pytest
+
+    alarm, aufrufe, pausen = _alarm_umgebung(monkeypatch, [False] * 5)
+
+    with pytest.raises(SystemExit) as exc:
+        alarm.main()
+
+    assert exc.value.code == 1
+    assert len(aufrufe) == 5
+    assert pausen == [30, 60, 120, 240]
