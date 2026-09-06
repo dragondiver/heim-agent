@@ -21,6 +21,11 @@ rsync -a --delete src/ "$ZIEL:$PFAD/src/"
 rsync -a --delete tests/ "$ZIEL:$PFAD/tests/"
 rsync -a deploy/ "$ZIEL:$PFAD/deploy/"
 rsync -a db/ "$ZIEL:$PFAD/db/"
+# pyproject und Lock muessen mit: ohne sie beschreibt der Pi die
+# Abhaengigkeiten von damals. Am 06.09. lag dort noch anthropic 0.121,
+# obwohl das Repo seit zwei Wochen >=1.0 verlangt — gespiegelt wurde nur
+# der Quellcode, und niemandem fiel es auf, weil nichts crashte.
+rsync -a pyproject.toml uv.lock "$ZIEL:$PFAD/"
 
 # Zweites Repo, zweiter Dienst — dieselbe Routine wie oben. Kein eigenes
 # Skript dafuer, um den Doppel-Blick (rsync + Neustart) nicht zu verlieren:
@@ -30,14 +35,35 @@ rsync -a --delete "$SPRACHKURS_QUELLE/src/" "$ZIEL:$SPRACHKURS_PFAD/src/"
 rsync -a --delete "$SPRACHKURS_QUELLE/db/" "$ZIEL:$SPRACHKURS_PFAD/db/"
 rsync -a "$SPRACHKURS_QUELLE/pyproject.toml" "$SPRACHKURS_QUELLE/uv.lock" "$ZIEL:$SPRACHKURS_PFAD/"
 
-echo "→ sprachkurs-Abhaengigkeiten synchronisieren"
+# Abhaengigkeiten eines gespiegelten Repos auf dem Pi nachziehen.
+#
 # bash -lc: eine ssh-Sitzung ohne Pseudo-Terminal ist keine Login-Shell und
 # sourct kein .profile/.bashrc — genau dort liegt bei der offiziellen
 # uv-Installation der PATH-Eintrag (~/.local/bin). Ohne bash -lc scheitert
 # "uv sync" mit "command not found". Derselbe PATH-Fallstrick wie in
 # telefon-ai/README.md dokumentiert ("systemd hat nicht den PATH der
 # Login-Shell, ExecStart=uv … scheitert mit 'No such file or directory'").
-ssh "$ZIEL" "bash -lc 'cd $SPRACHKURS_PFAD && uv sync'"
+#
+# Und wenn es uv gar nicht gibt: nicht abbrechen. Auf raspi-agent ist uv
+# nie installiert worden (anders als auf telefon-ki) — am 18.08. UND am
+# 06.09. brach der Deploy deshalb genau hier ab, mit frisch gespiegeltem
+# Code auf der Platte und altem im Speicher. Das ist der Zustand, den
+# dieses Skript laut Kopfkommentar gerade verhindern soll. Das vorhandene
+# .venv kann dieselbe Arbeit mit pip erledigen.
+abhaengigkeiten() {
+  local pfad="$1" name="$2"
+  echo "→ $name-Abhaengigkeiten synchronisieren"
+  if ssh "$ZIEL" "bash -lc 'command -v uv >/dev/null'"; then
+    ssh "$ZIEL" "bash -lc 'cd $pfad && uv sync'"
+  else
+    echo "  uv nicht auf $ZIEL — weiche auf pip im vorhandenen .venv aus"
+    ssh "$ZIEL" "test -x $pfad/.venv/bin/pip || { echo 'Weder uv noch $pfad/.venv/bin/pip auf dem Pi. Einmalig anlegen: python3 -m venv $pfad/.venv' >&2; exit 1; }"
+    ssh "$ZIEL" "$pfad/.venv/bin/pip install -q -e $pfad"
+  fi
+}
+
+abhaengigkeiten "$SPRACHKURS_PFAD" "sprachkurs"
+abhaengigkeiten "$PFAD" "heim-agent"
 
 echo "→ sprachkurs-.env pruefen"
 # Ohne die .env auf dem Pi liefe der Dienst mit enable --now sofort gegen
