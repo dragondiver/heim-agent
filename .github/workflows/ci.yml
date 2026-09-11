@@ -46,6 +46,13 @@ jobs:
           python-version: "3.11"
           enable-cache: true
 
+      # Dependabot hebt nur pyproject.toml an und laesst uv.lock stehen; `uv run`
+      # loest dann stillschweigend neu auf und CI bleibt gruen, obwohl das
+      # Lockfile veraltet ist (so geschehen im September 2026). Hier faellt
+      # das auf, bevor der PR gruen wird.
+      - name: Check lockfile
+        run: uv lock --check
+
       # tests/conftest.py only truncates, it does not create tables — the schema
       # has to exist first. db/schema.sql grants to the `agent` role that
       # db/bootstrap.sql would normally create, so that role is made here; CI
