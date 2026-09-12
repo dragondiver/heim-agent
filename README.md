@@ -46,9 +46,13 @@ zweiten Server.
 
 Die `.env` von `sprachkurs` auf dem Pi braucht eigene Werte —
 `SPRACHKURS_DATABASE_URL` (der Lernzustand, eigene Datenbank),
-`TASKS_DATABASE_URL` (dieselbe Queue wie hier), `SPRACHKURS_MCP_SECRET`,
-`SPRACHKURS_MCP_PORT` und `SPRACHKURS_MCP_PUBLIC_HOST`. Sie ist git-ignored
-wie die von `heim-agent` und wird nicht von diesem Repo verwaltet.
+`TASKS_DATABASE_URL` (dieselbe Queue wie hier, aber **eigener
+Datenbankbenutzer** `sprachkurs` mit eigenem Passwort — der Wert ist absichtlich
+ein anderer als in der `heim-agent`-`.env` und darf nicht von dort kopiert
+werden; wer das tut, lässt den Sprachkurs unter dem Worker-Benutzer laufen und
+umgekehrt), `SPRACHKURS_MCP_SECRET`, `SPRACHKURS_MCP_PORT` und
+`SPRACHKURS_MCP_PUBLIC_HOST`. Sie ist git-ignored wie die von `heim-agent` und
+wird nicht von diesem Repo verwaltet.
 
 Öffentlich erreichbar ist der Sprachkurs-MCP über denselben
 Tailscale-Funnel wie `home-mcp` — als Pfad auf Port 443 eingehängt, nicht

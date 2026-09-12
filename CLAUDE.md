@@ -35,6 +35,8 @@ wie. Details und Begründung: Spec §13 im `sprachkurs`-Repo
 `deploy/push.sh` spiegelt beide Repos (`heim-agent` und `../sprachkurs`)
 nach `raspi-agent.local` und startet `home-mcp`, `heim-worker` und
 `sprachkurs-mcp` neu. Die `sprachkurs`-`.env` auf dem Pi braucht eigene
-Werte: `SPRACHKURS_DATABASE_URL`, `TASKS_DATABASE_URL`,
-`SPRACHKURS_MCP_SECRET`, `SPRACHKURS_MCP_PORT`, `SPRACHKURS_MCP_PUBLIC_HOST`
-— git-ignored, nicht Teil dieses Repos.
+Werte: `SPRACHKURS_DATABASE_URL`, `TASKS_DATABASE_URL` (dieselbe Queue,
+aber eigener Datenbankbenutzer `sprachkurs` — bewusst ein anderer Wert als in
+der `heim-agent`-`.env`, nie voneinander kopieren), `SPRACHKURS_MCP_SECRET`,
+`SPRACHKURS_MCP_PORT`, `SPRACHKURS_MCP_PUBLIC_HOST` — git-ignored, nicht Teil
+dieses Repos.
