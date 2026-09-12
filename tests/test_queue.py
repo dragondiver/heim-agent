@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from heim_agent import queue
 
@@ -18,7 +18,7 @@ def test_add_and_claim(db):
 
 
 def test_scheduled_for_future_is_not_claimed(db):
-    _add(db, scheduled_for=datetime.now(timezone.utc) + timedelta(hours=1))
+    _add(db, scheduled_for=datetime.now(UTC) + timedelta(hours=1))
     assert queue.claim_task(db) is None
 
 
@@ -75,8 +75,7 @@ def test_frisch_laufende_aufgabe_bleibt_unangetastet(db):
 
 def test_konsument_hat_heim_agent_als_vorgabe(db):
     db.execute(
-        "INSERT INTO tasks (source, agent_type, description) "
-        "VALUES ('test', 'research', 'x')"
+        "INSERT INTO tasks (source, agent_type, description) VALUES ('test', 'research', 'x')"
     )
     db.commit()
     assert db.execute("SELECT konsument FROM tasks").fetchone()[0] == "heim-agent"
@@ -105,8 +104,7 @@ def test_claim_task_laesst_abgestuerzte_sprachkurs_aufgabe_liegen(db):
     _sprachkurs_task(db)
     db.execute(
         "UPDATE tasks SET status = 'running', "
-        "started_at = now() - interval '%s minutes'"
-        % (queue.STALE_RUNNING_MINUTES + 5)
+        "started_at = now() - interval '%s minutes'" % (queue.STALE_RUNNING_MINUTES + 5)
     )
     db.commit()
     assert queue.claim_task(db) is None

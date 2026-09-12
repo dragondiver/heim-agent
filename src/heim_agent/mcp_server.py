@@ -1,4 +1,5 @@
 """home-mcp — die Hände für claude.ai. Nur Queue-Werkzeuge, kein Shell, kein FS."""
+
 import json
 import logging
 import os
@@ -46,13 +47,23 @@ PERSONEN = {"florian", "karin"}
 # Franzoesischkurs, und Camille (die neue Figur dort) traegt keine
 # Botenauftraege aus — sie ersetzt Berlinerin nicht (Plan-2-Ruling).
 ROLLEN = {
-    "Hamburger", "Schwabe", "Verrückter Professor", "Gärtnerin",
-    "Französischer Koch", "Tech-Enthusiast", "Künstliche Intelligenz",
+    "Hamburger",
+    "Schwabe",
+    "Verrückter Professor",
+    "Gärtnerin",
+    "Französischer Koch",
+    "Tech-Enthusiast",
+    "Künstliche Intelligenz",
 }
 # Leerer String zuerst: das ist die Vorgabe "keine bestimmte Figur".
 Figur = Literal[
-    "", "Hamburger", "Schwabe", "Verrückter Professor",
-    "Gärtnerin", "Französischer Koch", "Tech-Enthusiast",
+    "",
+    "Hamburger",
+    "Schwabe",
+    "Verrückter Professor",
+    "Gärtnerin",
+    "Französischer Koch",
+    "Tech-Enthusiast",
     "Künstliche Intelligenz",
 ]
 
@@ -285,7 +296,9 @@ def main() -> None:
 
     log.info(
         "home-mcp lauscht auf 127.0.0.1:%s/%s…/mcp (oeffentlich: %s)",
-        port, secret[:4], public_host or "nur lokal",
+        port,
+        secret[:4],
+        public_host or "nur lokal",
     )
     mcp.run(
         transport="streamable-http",

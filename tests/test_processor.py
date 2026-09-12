@@ -133,7 +133,11 @@ def test_letzter_textblock_gewinnt_bei_web_suche():
     ("Ich recherchiere den Abfuhrkalender ...") statt der Antwort.
     """
     payload = json.dumps(
-        {"answer": "Biotonne: alle 14 Tage, naechste am 14.08.", "recurring": False, "next_run": None}
+        {
+            "answer": "Biotonne: alle 14 Tage, naechste am 14.08.",
+            "recurring": False,
+            "next_run": None,
+        }
     )
     client = _mock_client(
         responses=[
@@ -196,9 +200,7 @@ def test_pause_turn_wird_fortgesetzt_und_kosten_summiert():
     rollen = [m["role"] for m in zweiter_aufruf.kwargs["messages"]]
     assert rollen == ["user", "assistant"]
     # Kosten beider Durchgaenge, inklusive aller Web-Suchen.
-    erwartet = (
-        2500 / 1e6 * HAIKU_IN_USD + 500 / 1e6 * HAIKU_OUT_USD + 3 * SEARCH_USD
-    )
+    erwartet = 2500 / 1e6 * HAIKU_IN_USD + 500 / 1e6 * HAIKU_OUT_USD + 3 * SEARCH_USD
     assert abs(out.cost_usd - erwartet) < 1e-9
 
 

@@ -19,7 +19,7 @@ class FakePostfach:
     """
 
     def __init__(self, mails):
-        self.mails = mails            # [(uid, betreff, absender, text)]
+        self.mails = mails  # [(uid, betreff, absender, text)]
         self.gelesen: list[str] = []
         self.markiert: list[str] = []
 
@@ -50,8 +50,13 @@ def _erledigt(db, **kw):
     """Eine erledigte Aufgabe mit Mail-Zustellung und Token."""
     kw.setdefault("deliver_via", "email")
     kw.setdefault("deliver_to", "florian")
-    task_id = queue.add_task(db, source="telefon-ki", agent_type="research",
-                             description="Verbindung nach Bullerbue suchen", **kw)
+    task_id = queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="Verbindung nach Bullerbue suchen",
+        **kw,
+    )
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Sevedstorp in Smaland. Startort fehlt.")
     token = antwort.token_erzeugen(db, task_id)
@@ -60,28 +65,36 @@ def _erledigt(db, **kw):
 
 # --- Betreff ----------------------------------------------------------------
 
-@pytest.mark.parametrize("betreff", [
-    "Re: [Heim-Agent] Aufgabe erledigt [#26-f3a9c1x2ab]",
-    "AW: [Heim-Agent] Aufgabe erledigt [#26-f3a9c1x2ab]",
-    "Re: AW: Re: Aufgabe erledigt [#26-f3a9c1x2ab]",
-    "[#26-f3a9c1x2ab]",
-])
+
+@pytest.mark.parametrize(
+    "betreff",
+    [
+        "Re: [Heim-Agent] Aufgabe erledigt [#26-f3a9c1x2ab]",
+        "AW: [Heim-Agent] Aufgabe erledigt [#26-f3a9c1x2ab]",
+        "Re: AW: Re: Aufgabe erledigt [#26-f3a9c1x2ab]",
+        "[#26-f3a9c1x2ab]",
+    ],
+)
 def test_token_wird_aus_dem_betreff_gelesen(betreff):
     assert antwort.betreff_zerlegen(betreff) == (26, "f3a9c1x2ab")
 
 
-@pytest.mark.parametrize("betreff", [
-    "Re: Aufgabe erledigt",
-    "",
-    "[#26-kurz]",                      # Token zu kurz
-    "[#26 f3a9c1x2ab]",                # Trenner fehlt
-    "Re: [Heim-Agent] Rechnung 26",
-])
+@pytest.mark.parametrize(
+    "betreff",
+    [
+        "Re: Aufgabe erledigt",
+        "",
+        "[#26-kurz]",  # Token zu kurz
+        "[#26 f3a9c1x2ab]",  # Trenner fehlt
+        "Re: [Heim-Agent] Rechnung 26",
+    ],
+)
 def test_betreff_ohne_gueltige_marke(betreff):
     assert antwort.betreff_zerlegen(betreff) is None
 
 
 # --- Token ------------------------------------------------------------------
+
 
 def test_gueltiger_token(db):
     task_id, token = _erledigt(db)
@@ -109,21 +122,26 @@ def test_verbrauchter_token(db):
 
 def test_abgelaufener_token(db):
     task_id, token = _erledigt(db)
-    db.execute("UPDATE tasks SET delivered_at = now() - interval '15 days' "
-               "WHERE id = %s", (task_id,))
+    db.execute(
+        "UPDATE tasks SET delivered_at = now() - interval '15 days' WHERE id = %s", (task_id,)
+    )
     db.commit()
     assert antwort.pruefe_token(db, task_id, token) is None
 
 
 # --- Text herausschaelen ----------------------------------------------------
 
-@pytest.mark.parametrize("roh", [
-    "Abfahrt Stuttgart, Anfang September\n\n> Am 14.08. schrieb Heim-Agent:\n> Sevedstorp",
-    "Abfahrt Stuttgart, Anfang September\n\nAm 14.08.2026 schrieb Heim-Agent:\n Sevedstorp",
-    "Abfahrt Stuttgart, Anfang September\n\nOn Aug 14 2026, Heim-Agent wrote:\n Sevedstorp",
-    "Abfahrt Stuttgart, Anfang September\n\nVon: Heim-Agent\nGesendet: 14.08.",
-    "Abfahrt Stuttgart, Anfang September\n\n-----Ursprüngliche Nachricht-----\nalt",
-])
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "Abfahrt Stuttgart, Anfang September\n\n> Am 14.08. schrieb Heim-Agent:\n> Sevedstorp",
+        "Abfahrt Stuttgart, Anfang September\n\nAm 14.08.2026 schrieb Heim-Agent:\n Sevedstorp",
+        "Abfahrt Stuttgart, Anfang September\n\nOn Aug 14 2026, Heim-Agent wrote:\n Sevedstorp",
+        "Abfahrt Stuttgart, Anfang September\n\nVon: Heim-Agent\nGesendet: 14.08.",
+        "Abfahrt Stuttgart, Anfang September\n\n-----Ursprüngliche Nachricht-----\nalt",
+    ],
+)
 def test_zitat_wird_abgeschnitten(roh):
     assert antwort.text_herausschaelen(roh) == "Abfahrt Stuttgart, Anfang September"
 
@@ -139,10 +157,19 @@ def test_leere_antwort_bleibt_leer(roh):
 
 # --- Der Durchlauf ----------------------------------------------------------
 
+
 def test_antwort_erzeugt_folgeaufgabe(db, imap_env, mails):
     task_id, token = _erledigt(db)
-    post = FakePostfach([("1", f"Re: Aufgabe erledigt [#{task_id}-{token}]",
-                          "florian@example.de", "Abfahrt Stuttgart, Anfang September")])
+    post = FakePostfach(
+        [
+            (
+                "1",
+                f"Re: Aufgabe erledigt [#{task_id}-{token}]",
+                "florian@example.de",
+                "Abfahrt Stuttgart, Anfang September",
+            )
+        ]
+    )
 
     assert antwort.hole_antworten(db, postfach=post) == 1
 
@@ -156,8 +183,7 @@ def test_antwort_erzeugt_folgeaufgabe(db, imap_env, mails):
 
 def test_fremde_mail_wird_nicht_einmal_gelesen(db, imap_env, mails):
     """Der Kern des Spam-Schutzes: ohne Token kein Textabruf."""
-    post = FakePostfach([("1", "Gewinnen Sie ein iPhone!", "spam@example.com",
-                          "Klicken Sie hier")])
+    post = FakePostfach([("1", "Gewinnen Sie ein iPhone!", "spam@example.com", "Klicken Sie hier")])
 
     assert antwort.hole_antworten(db, postfach=post) == 0
     assert post.gelesen == []
@@ -167,8 +193,9 @@ def test_fremde_mail_wird_nicht_einmal_gelesen(db, imap_env, mails):
 def test_zweiter_durchlauf_legt_nichts_nach(db, imap_env, mails):
     """Der verbrauchte Token sichert das, nicht ein Kennzeichen im Postfach."""
     task_id, token = _erledigt(db)
-    post = FakePostfach([("1", f"Re: [#{task_id}-{token}]", "florian@example.de",
-                          "Abfahrt Stuttgart")])
+    post = FakePostfach(
+        [("1", f"Re: [#{task_id}-{token}]", "florian@example.de", "Abfahrt Stuttgart")]
+    )
 
     assert antwort.hole_antworten(db, postfach=post) == 1
     assert antwort.hole_antworten(db, postfach=post) == 0
@@ -177,8 +204,9 @@ def test_zweiter_durchlauf_legt_nichts_nach(db, imap_env, mails):
 
 def test_verarbeitete_mail_wird_als_gelesen_markiert(db, imap_env, mails):
     task_id, token = _erledigt(db)
-    post = FakePostfach([("7", f"Re: [#{task_id}-{token}]", "florian@example.de",
-                          "Abfahrt Stuttgart")])
+    post = FakePostfach(
+        [("7", f"Re: [#{task_id}-{token}]", "florian@example.de", "Abfahrt Stuttgart")]
+    )
     antwort.hole_antworten(db, postfach=post)
     assert post.markiert == ["7"]
 
@@ -186,8 +214,9 @@ def test_verarbeitete_mail_wird_als_gelesen_markiert(db, imap_env, mails):
 def test_leere_antwort_legt_nichts_an_und_meldet_sich(db, imap_env, mails):
     """'Danke' ist ein Missverstaendnis, kein Auftrag."""
     task_id, token = _erledigt(db)
-    post = FakePostfach([("1", f"Re: [#{task_id}-{token}]", "florian@example.de",
-                          "> nur das Zitat")])
+    post = FakePostfach(
+        [("1", f"Re: [#{task_id}-{token}]", "florian@example.de", "> nur das Zitat")]
+    )
 
     assert antwort.hole_antworten(db, postfach=post) == 0
     assert queue.list_tasks(db, status="queued") == []
@@ -197,15 +226,21 @@ def test_leere_antwort_legt_nichts_an_und_meldet_sich(db, imap_env, mails):
 def test_antwort_auf_sprachkurs_aufgabe_erzeugt_keine_folgeaufgabe(db, imap_env, mails):
     """§4.9: der Reply-Flow ist fuer Karin geschlossen — trifft trotzdem
     eine passende Marke ein, geht sie an Florian statt in die Recherche."""
-    task_id = queue.add_task(db, source="claude", agent_type="sprachkurs_auswertung",
-                             description="Sitzung auswerten", deliver_via="email",
-                             deliver_to="karin")
+    task_id = queue.add_task(
+        db,
+        source="claude",
+        agent_type="sprachkurs_auswertung",
+        description="Sitzung auswerten",
+        deliver_via="email",
+        deliver_to="karin",
+    )
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Bonjour Karin!")
     token = antwort.token_erzeugen(db, task_id)
 
-    post = FakePostfach([("1", f"Re: [#{task_id}-{token}]", "karin@example.de",
-                          "Danke, das war toll heute!")])
+    post = FakePostfach(
+        [("1", f"Re: [#{task_id}-{token}]", "karin@example.de", "Danke, das war toll heute!")]
+    )
 
     assert antwort.hole_antworten(db, postfach=post) == 0
     anzahl = db.execute("SELECT count(*) FROM tasks").fetchone()[0]

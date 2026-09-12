@@ -1,4 +1,5 @@
 """Eine Aufgabe mit Haiku + Web-Suche erledigen. Reine Logik, kein DB-Zugriff."""
+
 import json
 import logging
 import re
@@ -10,9 +11,9 @@ import anthropic
 
 log = logging.getLogger("processor")
 
-HAIKU_IN_USD = 1.00    # $/Mio. Input-Token  (claude-haiku-4-5)
-HAIKU_OUT_USD = 5.00   # $/Mio. Output-Token
-SEARCH_USD = 0.01      # $ pro Web-Suche ($10/1000)
+HAIKU_IN_USD = 1.00  # $/Mio. Input-Token  (claude-haiku-4-5)
+HAIKU_OUT_USD = 5.00  # $/Mio. Output-Token
+SEARCH_USD = 0.01  # $ pro Web-Suche ($10/1000)
 
 # Obergrenze fuer pause_turn-Fortsetzungen, damit ein Modell, das nie fertig
 # wird, keine Endlosschleife (und keine unbegrenzten Kosten) ausloest.
@@ -90,9 +91,7 @@ def _pick_answer(texts: list[str]) -> str:
     return texts[-1] if texts else ""
 
 
-def process_task(
-    client: anthropic.Anthropic, task: dict[str, Any], model: str
-) -> ProcessResult:
+def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) -> ProcessResult:
     messages: list[dict[str, Any]] = [
         {
             "role": "user",
@@ -140,11 +139,7 @@ def process_task(
 
     text = _pick_answer(texts)
 
-    cost = (
-        in_tokens / 1e6 * HAIKU_IN_USD
-        + out_tokens / 1e6 * HAIKU_OUT_USD
-        + searches * SEARCH_USD
-    )
+    cost = in_tokens / 1e6 * HAIKU_IN_USD + out_tokens / 1e6 * HAIKU_OUT_USD + searches * SEARCH_USD
 
     answer, next_run = text, None
     try:
@@ -157,6 +152,4 @@ def process_task(
         # damit ein systematisch kaputtes Format nicht unbemerkt bleibt.
         log.warning("Aufgabe #%s: Antwort war kein gueltiges JSON", task.get("id"))
 
-    return ProcessResult(
-        result=_CITE.sub("", answer).strip(), cost_usd=cost, next_run=next_run
-    )
+    return ProcessResult(result=_CITE.sub("", answer).strip(), cost_usd=cost, next_run=next_run)

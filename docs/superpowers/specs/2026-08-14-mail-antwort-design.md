@@ -175,7 +175,7 @@ Aufgabe soll im selben Durchlauf noch die Routine anstoßen:
 
 ```python
 deliver.deliver_pending(conn)
-antwort.hole_antworten(conn)      # neu
+antwort.hole_antworten(conn)  # neu
 routine.maybe_fire(conn)
 ```
 

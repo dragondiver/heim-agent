@@ -50,6 +50,7 @@ def test_mail_geht_an_resend(monkeypatch):
 
 def test_abgelehnte_mail_meldet_fehlschlag(monkeypatch):
     """Ein abgelaufener Schluessel darf nicht als zugestellt gelten."""
+
     def fake_urlopen(req, timeout=None):
         raise urllib.error.HTTPError(
             notify.API, 401, "Unauthorized", {}, __import__("io").BytesIO(b'{"message":"invalid"}')
@@ -84,8 +85,11 @@ def test_ohne_absender_kein_versand(monkeypatch):
     monkeypatch.setenv("RESEND_API_KEY", "re_test")
     monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
     monkeypatch.delenv("NOTIFY_FROM", raising=False)
-    monkeypatch.setattr(notify.urllib.request, "urlopen",
-                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("verschickt!")))
+    monkeypatch.setattr(
+        notify.urllib.request,
+        "urlopen",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("verschickt!")),
+    )
     assert notify.send("Betreff", "Text") is False
 
 
@@ -111,6 +115,7 @@ def test_antwortadresse_geht_mit(monkeypatch):
 
 def test_resend_kennung_landet_im_log(monkeypatch, caplog):
     """Ohne die ID laesst sich eine verschwundene Mail nicht nachverfolgen."""
+
     def fake_urlopen(req, timeout=None):
         return FakeAntwort()
 

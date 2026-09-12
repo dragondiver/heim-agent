@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,8 +14,7 @@ def _task(db, desc="Fahrzeit?", **kw):
     Der Worker ist nur noch der Notnagel: frische Aufgaben gehoeren Cowork,
     er ruehrt sie erst nach FALLBACK_AFTER_MINUTES an.
     """
-    task_id = queue.add_task(db, source="test", agent_type="research",
-                             description=desc, **kw)
+    task_id = queue.add_task(db, source="test", agent_type="research", description=desc, **kw)
     db.execute(
         "UPDATE tasks SET created_at = now() - make_interval(mins => %s) WHERE id = %s",
         (FALLBACK_AFTER_MINUTES + 5, task_id),
@@ -55,9 +54,7 @@ def test_fehler_setzt_failed_und_benachrichtigt(db):
 
 
 def test_budget_erreicht_stoppt_laut(db):
-    db.execute(
-        "INSERT INTO monthly_spend (month, usd) VALUES (to_char(now(),'YYYY-MM'), 9.5)"
-    )
+    db.execute("INSERT INTO monthly_spend (month, usd) VALUES (to_char(now(),'YYYY-MM'), 9.5)")
     db.commit()
     _task(db)
     notify = MagicMock()
@@ -69,9 +66,7 @@ def test_budget_erreicht_stoppt_laut(db):
 
 def test_budget_erreicht_ohne_wartende_aufgaben_schweigt(db):
     """Kein Alarm, wenn nichts ansteht — sonst spammt es jede Minute."""
-    db.execute(
-        "INSERT INTO monthly_spend (month, usd) VALUES (to_char(now(),'YYYY-MM'), 9.5)"
-    )
+    db.execute("INSERT INTO monthly_spend (month, usd) VALUES (to_char(now(),'YYYY-MM'), 9.5)")
     db.commit()
     notify = MagicMock()
     assert run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify) is False
@@ -80,7 +75,7 @@ def test_budget_erreicht_ohne_wartende_aufgaben_schweigt(db):
 
 def test_wiederkehr_legt_folgeaufgabe_an(db):
     _task(db, desc="jeden Tag News")
-    nxt = datetime(2026, 8, 13, 6, 0, tzinfo=timezone.utc)
+    nxt = datetime(2026, 8, 13, 6, 0, tzinfo=UTC)
     with patch(
         "heim_agent.worker.process_task",
         return_value=ProcessResult("News: ...", 0.01, nxt),
@@ -155,8 +150,8 @@ def test_client_wird_erst_bei_bedarf_gebaut(monkeypatch):
     assert gebaut == []  # Anlegen allein baut nichts
 
     with pytest.raises(AttributeError):
-        lazy.gibtsnicht
+        lazy.gibtsnicht  # noqa: B018 — der Zugriff selbst ist der Test
     assert gebaut == [1]  # erst der Zugriff baut ihn, und nur einmal
     with pytest.raises(AttributeError):
-        lazy.gibtsauchnicht
+        lazy.gibtsauchnicht  # noqa: B018
     assert gebaut == [1]

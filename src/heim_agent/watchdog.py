@@ -22,6 +22,7 @@ Er ist bewusst Python und kein Shell-Skript mehr. Die alte Fassung las die
 `.env` mit `source`, und ein Wert mit einem `<` darin hat sie heute eine
 Stunde lang lahmgelegt — vor jeder Prüfung, ohne einen Ton.
 """
+
 import json
 import logging
 import os
@@ -49,8 +50,7 @@ def _puls(conn: psycopg.Connection) -> str | None:
         "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = 'worker'"
     ).fetchone()
     if row is None:
-        return ("Der Worker hat noch nie einen Puls geschrieben. Laeuft "
-                "heim-worker ueberhaupt?")
+        return "Der Worker hat noch nie einen Puls geschrieben. Laeuft heim-worker ueberhaupt?"
     if row[0] > PULS_MINUTEN * 60:
         return (
             f"Der Worker schweigt seit {int(row[0] / 60)} Minuten.\n\n"
@@ -61,8 +61,9 @@ def _puls(conn: psycopg.Connection) -> str | None:
     return None
 
 
-def _mcp(host_env: str = "MCP_PUBLIC_HOST", secret_env: str = "MCP_SECRET",
-         marker: str = "MCP") -> str | None:
+def _mcp(
+    host_env: str = "MCP_PUBLIC_HOST", secret_env: str = "MCP_SECRET", marker: str = "MCP"
+) -> str | None:
     """Antwortet der Connector auf der Adresse, die claude.ai kennt?
 
     Am 14.08. war der geheime Pfad geaendert und der Dienst neu gestartet
@@ -78,13 +79,22 @@ def _mcp(host_env: str = "MCP_PUBLIC_HOST", secret_env: str = "MCP_SECRET",
     if not host or not secret:
         return None  # nicht konfiguriert ist kein Ausfall
     url = f"https://{host}/{secret}/mcp"
-    daten = json.dumps({
-        "jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                   "clientInfo": {"name": "watchdog", "version": "1"}},
-    }).encode()
+    daten = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "watchdog", "version": "1"},
+            },
+        }
+    ).encode()
     req = urllib.request.Request(
-        url, data=daten, method="POST",
+        url,
+        data=daten,
+        method="POST",
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
@@ -106,7 +116,7 @@ def _mcp(host_env: str = "MCP_PUBLIC_HOST", secret_env: str = "MCP_SECRET",
         "In claude.ai sieht das aus, als waere der Server tot. Haeufigste "
         f"Ursache: {secret_env} wurde geaendert, im Connector steht noch der "
         "alte Pfad. Die richtige URL steht auf dem Pi:\n"
-        f"  cd heim-agent && . ./.env && echo \"https://${host_env}/${secret_env}/mcp\"\n\n"
+        f'  cd heim-agent && . ./.env && echo "https://${host_env}/${secret_env}/mcp"\n\n'
         "Pruefen: systemctl status home-mcp; tailscale funnel status"
     )
 
@@ -162,9 +172,10 @@ def pruefe(conn: psycopg.Connection) -> list[tuple[str, str]]:
     for marke, pruefung in (
         ("wd_puls", lambda: _puls(conn)),
         ("wd_mcp", _mcp),
-        ("wd_mcp_sprachkurs", lambda: _mcp(
-            "SPRACHKURS_MCP_PUBLIC_HOST", "SPRACHKURS_MCP_SECRET", "Sprachkurs-MCP"
-        )),
+        (
+            "wd_mcp_sprachkurs",
+            lambda: _mcp("SPRACHKURS_MCP_PUBLIC_HOST", "SPRACHKURS_MCP_SECRET", "Sprachkurs-MCP"),
+        ),
         ("wd_liegengeblieben", lambda: _liegengeblieben(conn)),
     ):
         try:

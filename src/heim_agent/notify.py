@@ -7,6 +7,7 @@ nicht an blockierten Mail-Ports. Der Schlüssel ist bewusst ein eigener und
 nicht der von mise-en-place — sperren soll man ihn können, ohne dort die
 Anmeldung mitzureißen.
 """
+
 import json
 import logging
 import os
@@ -43,15 +44,14 @@ def empfaenger(wunsch: str) -> str:
         aus_env = os.environ.get(f"NOTIFY_EMAIL_{wunsch.strip().upper()}", "")
         if aus_env:
             return aus_env
-        log.error("Unbekannter Empfaenger '%s' — NOTIFY_EMAIL_%s fehlt",
-                  wunsch, wunsch.strip().upper())
+        log.error(
+            "Unbekannter Empfaenger '%s' — NOTIFY_EMAIL_%s fehlt", wunsch, wunsch.strip().upper()
+        )
         return ""
     return os.environ.get("NOTIFY_EMAIL", "")
 
 
-def send(
-    subject: str, body: str, an: str = "", antwort_an: str = "", praefix: bool = True
-) -> bool:
+def send(subject: str, body: str, an: str = "", antwort_an: str = "", praefix: bool = True) -> bool:
     """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
     anhalten. Sie landet dann wenigstens im Log.
 
@@ -114,7 +114,10 @@ def send(
         # Schluessel, nicht verifizierte Domain. Ohne ihn sucht man blind.
         log.error(
             "Benachrichtigung abgelehnt (%s %s): %s | %s",
-            e.code, e.read()[:200].decode("utf-8", "replace"), subject, body[:200],
+            e.code,
+            e.read()[:200].decode("utf-8", "replace"),
+            subject,
+            body[:200],
         )
         return False
     except (urllib.error.URLError, OSError, ValueError) as e:

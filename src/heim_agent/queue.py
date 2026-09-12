@@ -1,4 +1,5 @@
 """Task-Queue auf agent_tasks — der Vertrag zwischen Telefon, MCP und Worker."""
+
 import json
 from datetime import datetime
 from typing import Any
@@ -35,16 +36,21 @@ def add_task(
                            deliver_to, payload_json, scheduled_for)
         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
         """,
-        (source, agent_type, description, deliver_via, deliver_to,
-         json.dumps(payload) if payload is not None else None, scheduled_for),
+        (
+            source,
+            agent_type,
+            description,
+            deliver_via,
+            deliver_to,
+            json.dumps(payload) if payload is not None else None,
+            scheduled_for,
+        ),
     ).fetchone()
     conn.commit()
     return row[0]
 
 
-def claim_task(
-    conn: psycopg.Connection, *, min_age_minutes: int = 0
-) -> dict[str, Any] | None:
+def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[str, Any] | None:
     """Die naechste faellige Aufgabe uebernehmen.
 
     min_age_minutes ist die Karenz fuer den Worker: er springt nur ein, wenn
@@ -123,8 +129,8 @@ def list_tasks(
             ).fetchall()
         else:
             rows = cur.execute(
-                "SELECT * FROM tasks WHERE konsument = 'heim-agent' "
-                "ORDER BY id DESC LIMIT %s", (limit,)
+                "SELECT * FROM tasks WHERE konsument = 'heim-agent' ORDER BY id DESC LIMIT %s",
+                (limit,),
             ).fetchall()
     return rows
 
@@ -136,8 +142,7 @@ def get_task(conn: psycopg.Connection, task_id: int) -> dict[str, Any] | None:
 
 def cancel_task(conn: psycopg.Connection, task_id: int) -> bool:
     cur = conn.execute(
-        "UPDATE tasks SET status='cancelled', finished_at=now() "
-        "WHERE id=%s AND status='queued'",
+        "UPDATE tasks SET status='cancelled', finished_at=now() WHERE id=%s AND status='queued'",
         (task_id,),
     )
     conn.commit()

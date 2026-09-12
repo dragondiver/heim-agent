@@ -16,6 +16,7 @@ Die Reihenfolge IST die Sicherheit: Betreff prüfen, Token nachschlagen, und
 erst danach den Text holen. Eine fremde Mail wird nie gelesen, nicht
 markiert, nicht verschoben — sie kostet uns einen Zeichenkettenvergleich.
 """
+
 import email
 import email.header
 import email.message
@@ -24,7 +25,7 @@ import logging
 import os
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -81,9 +82,7 @@ def betreff_zerlegen(betreff: str) -> tuple[int, str] | None:
     return int(treffer.group(1)), treffer.group(2)
 
 
-def pruefe_token(
-    conn: psycopg.Connection, task_id: int, token: str
-) -> dict[str, Any] | None:
+def pruefe_token(conn: psycopg.Connection, task_id: int, token: str) -> dict[str, Any] | None:
     """Gueltig heisst: richtige Aufgabe, unverbraucht, keine 14 Tage alt.
 
     Die Aufgabennummer allein reicht nie — sie steht sichtbar im Betreff.
@@ -119,9 +118,7 @@ def _token_verbrauchen(conn: psycopg.Connection, task_id: int) -> None:
     Verarbeitung, auch wenn daraus keine Folgeaufgabe entsteht — sonst
     koennte dieselbe Antwort mehrfach als Notify bei Florian aufschlagen.
     """
-    conn.execute(
-        "UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (task_id,)
-    )
+    conn.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (task_id,))
     conn.commit()
 
 
@@ -132,7 +129,7 @@ def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) 
     Anruf, kein geaenderter Zustellweg. Wenn das eine Weile gut geht, kann
     man lockern.
     """
-    heute = datetime.now(timezone.utc).strftime("%d.%m.")
+    heute = datetime.now(UTC).strftime("%d.%m.")
     neu = queue.add_task(
         conn,
         source="mail",
@@ -141,12 +138,8 @@ def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) 
         deliver_via=original["deliver_via"],
         deliver_to=original["deliver_to"],
     )
-    conn.execute(
-        "UPDATE tasks SET parent_task_id = %s WHERE id = %s", (original["id"], neu)
-    )
-    conn.execute(
-        "UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (original["id"],)
-    )
+    conn.execute("UPDATE tasks SET parent_task_id = %s WHERE id = %s", (original["id"], neu))
+    conn.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (original["id"],))
     conn.commit()
     return neu
 
@@ -181,7 +174,7 @@ class Postfach:
         nicht serverseitig ueber den Betreff, weil der als RFC-2047-Block
         kodiert sein kann und dann kein Teilstring mehr passt.
         """
-        seit = (datetime.now(timezone.utc) - timedelta(days=SUCHTAGE)).strftime("%d-%b-%Y")
+        seit = (datetime.now(UTC) - timedelta(days=SUCHTAGE)).strftime("%d-%b-%Y")
         ok, daten = self._m.search(None, "SINCE", seit)
         if ok != "OK" or not daten or not daten[0]:
             return []
@@ -191,8 +184,13 @@ class Postfach:
             if ok != "OK" or not teil or not isinstance(teil[0], tuple):
                 continue
             kopf = email.message_from_bytes(teil[0][1])
-            raus.append((uid.decode(), _entziffern(kopf.get("Subject", "")),
-                         _entziffern(kopf.get("From", ""))))
+            raus.append(
+                (
+                    uid.decode(),
+                    _entziffern(kopf.get("Subject", "")),
+                    _entziffern(kopf.get("From", "")),
+                )
+            )
         return raus
 
     def text(self, uid: str) -> str:
@@ -209,8 +207,7 @@ def _entziffern(wert: str) -> str:
     """RFC-2047-kodierte Kopfzeilen lesbar machen."""
     teile = email.header.decode_header(wert or "")
     return "".join(
-        t.decode(k or "utf-8", "replace") if isinstance(t, bytes) else t
-        for t, k in teile
+        t.decode(k or "utf-8", "replace") if isinstance(t, bytes) else t for t, k in teile
     )
 
 
@@ -284,8 +281,9 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
         # Keine Sperre, nur eine Beobachtung: Absender lassen sich faelschen.
         erwartet = notify.empfaenger(original["deliver_to"] or "")
         if erwartet and erwartet.lower() not in absender.lower():
-            log.warning("Antwort auf #%s kommt von '%s', erwartet war '%s'",
-                        task_id, absender, erwartet)
+            log.warning(
+                "Antwort auf #%s kommt von '%s', erwartet war '%s'", task_id, absender, erwartet
+            )
 
         text = text_herausschaelen(postfach.text(uid))
         postfach.als_gelesen(uid)
@@ -308,12 +306,13 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
         if original["agent_type"] == "sprachkurs_auswertung":
             melde(
                 f"Antwort von Karin auf Camilles Brief (#{task_id})",
-                f"Karin hat auf die Sprachkurs-Auswertung #{task_id} "
-                f"geantwortet:\n\n{text}",
+                f"Karin hat auf die Sprachkurs-Auswertung #{task_id} geantwortet:\n\n{text}",
             )
             _token_verbrauchen(conn, task_id)
-            log.info("Antwort auf Sprachkurs-Aufgabe #%s an Florian gemeldet, "
-                     "keine Folgeaufgabe", task_id)
+            log.info(
+                "Antwort auf Sprachkurs-Aufgabe #%s an Florian gemeldet, keine Folgeaufgabe",
+                task_id,
+            )
             continue
 
         neu = folgeaufgabe(conn, original, text)

@@ -9,8 +9,9 @@ from heim_agent import deliver, queue
 def _fertig(db, **kw):
     """Eine erledigte Aufgabe mit Zustellwunsch."""
     kw.setdefault("deliver_via", "email")
-    task_id = queue.add_task(db, source="telefon-ki", agent_type="research",
-                             description="Fahrzeit?", **kw)
+    task_id = queue.add_task(
+        db, source="telefon-ki", agent_type="research", description="Fahrzeit?", **kw
+    )
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Zwei Stunden. Quelle: bahn.de")
     return task_id
@@ -19,6 +20,7 @@ def _fertig(db, **kw):
 @pytest.fixture
 def mails(monkeypatch):
     """Sammelt Mails statt sie zu verschicken; Erfolg ist steuerbar."""
+
     class Kasten(list):
         ok = True
 
@@ -52,8 +54,13 @@ def test_ohne_zustellwunsch_passiert_nichts(db, mails):
 
 
 def test_offene_aufgabe_wird_nicht_zugestellt(db, mails):
-    queue.add_task(db, source="telefon-ki", agent_type="research",
-                   description="laeuft noch", deliver_via="email")
+    queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="laeuft noch",
+        deliver_via="email",
+    )
     assert deliver.deliver_pending(db) == 0
 
 
@@ -132,7 +139,8 @@ def test_rueckruf_wartet_zwischen_versuchen(db, monkeypatch, mails):
     """Sofort wieder anzurufen hilft nicht — der Anrufer telefoniert ja noch."""
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
     monkeypatch.setattr(
-        deliver.urllib.request, "urlopen",
+        deliver.urllib.request,
+        "urlopen",
         lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.URLError("besetzt")),
     )
     task_id = _fertig(db, deliver_via="callback")
@@ -151,7 +159,8 @@ def test_rueckruf_haelt_eine_viertelstunde_durch(db, monkeypatch, mails):
     """Ein normales Telefonat soll den Rückruf nicht auf Mail werfen."""
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
     monkeypatch.setattr(
-        deliver.urllib.request, "urlopen",
+        deliver.urllib.request,
+        "urlopen",
         lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.URLError("besetzt")),
     )
     task_id = _fertig(db, deliver_via="callback")
@@ -195,13 +204,17 @@ def test_figur_geht_mit_dem_rueckruf_raus(db, monkeypatch, mails):
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
     monkeypatch.setattr(deliver.urllib.request, "urlopen", fake_urlopen)
 
-    task_id = queue.add_task(db, source="claude", agent_type="research",
-                             description="Pflanzen fuer den Vorgarten?",
-                             deliver_via="callback")
+    task_id = queue.add_task(
+        db,
+        source="claude",
+        agent_type="research",
+        description="Pflanzen fuer den Vorgarten?",
+        deliver_via="callback",
+    )
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Lavendel, Salbei, Thymian.", "Gärtnerin")
 
-    assert deliver.deliver_pending(db) == 0   # klingelt, noch nicht zugestellt
+    assert deliver.deliver_pending(db) == 0  # klingelt, noch nicht zugestellt
     assert gesendet["body"]["role_name"] == "Gärtnerin"
 
 
@@ -219,7 +232,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
         return True
 
     monkeypatch.setattr(deliver.notify, "send", fake)
-    task_id = _fertig(db, deliver_to="karin")
+    _fertig(db, deliver_to="karin")
     assert deliver.deliver_pending(db) == 1
     assert gesehen["an"] == "karin"
 
@@ -236,6 +249,7 @@ def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     deliver.deliver_pending(db)
 
     from heim_agent import antwort
+
     assert antwort.betreff_zerlegen(gesehen["betreff"])[0] == task_id
     gespeichert = queue.get_task(db, task_id)["reply_token"]
     assert antwort.betreff_zerlegen(gesehen["betreff"])[1] == gespeichert
@@ -259,11 +273,17 @@ def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
 
     monkeypatch.setattr(deliver.notify, "send", fake)
     monkeypatch.setenv("NOTIFY_REPLY_TO", "reply@example.com")
-    task_id = queue.add_task(db, source="claude", agent_type="sprachkurs_auswertung",
-                             description="Sitzung auswerten", deliver_via="email")
+    task_id = queue.add_task(
+        db,
+        source="claude",
+        agent_type="sprachkurs_auswertung",
+        description="Sitzung auswerten",
+        deliver_via="email",
+    )
     queue.claim_task(db)
-    queue.complete_task(db, task_id, "Bonjour Karin, heute hast du toll ueber "
-                                      "deinen Urlaub gesprochen!")
+    queue.complete_task(
+        db, task_id, "Bonjour Karin, heute hast du toll ueber deinen Urlaub gesprochen!"
+    )
 
     assert deliver.deliver_pending(db) == 1
     assert gesehen["betreff"] == "Französisch mit Camille"
@@ -300,6 +320,7 @@ def test_angenommener_rueckruf_ist_noch_keine_zustellung(db, monkeypatch, mails)
     unerreichbar. Zugestellt meldet jetzt telefon-ki, wenn wirklich
     vorgelesen wurde.
     """
+
     class FakeAntwort:
         status = 202
 
@@ -310,8 +331,7 @@ def test_angenommener_rueckruf_ist_noch_keine_zustellung(db, monkeypatch, mails)
             return False
 
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/x")
-    monkeypatch.setattr(deliver.urllib.request, "urlopen",
-                        lambda req, timeout=None: FakeAntwort())
+    monkeypatch.setattr(deliver.urllib.request, "urlopen", lambda req, timeout=None: FakeAntwort())
 
     task_id = _fertig(db, deliver_via="callback")
     assert deliver.deliver_pending(db) == 0
@@ -323,6 +343,7 @@ def test_angenommener_rueckruf_ist_noch_keine_zustellung(db, monkeypatch, mails)
 
 def test_stummer_rueckruf_faellt_nach_fuenf_versuchen_auf_mail(db, monkeypatch, mails):
     """Der Rettungsweg, der am 14.08. nicht griff, weil abgehakt wurde."""
+
     class FakeAntwort:
         status = 202
 
@@ -333,8 +354,7 @@ def test_stummer_rueckruf_faellt_nach_fuenf_versuchen_auf_mail(db, monkeypatch, 
             return False
 
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/x")
-    monkeypatch.setattr(deliver.urllib.request, "urlopen",
-                        lambda req, timeout=None: FakeAntwort())
+    monkeypatch.setattr(deliver.urllib.request, "urlopen", lambda req, timeout=None: FakeAntwort())
 
     task_id = _fertig(db, deliver_via="callback")
     for _ in range(deliver.CALLBACK_ATTEMPTS):
