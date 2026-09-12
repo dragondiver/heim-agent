@@ -13,6 +13,7 @@ Alarm gleich mit — ein Versuch, eine Zeile im Journal, Exit 0. Niemand hat
 etwas gemerkt. Jetzt wird mit wachsender Pause nachgesetzt, und wenn auch der
 letzte Versuch scheitert, endet die Unit mit Fehler statt still.
 """
+
 import subprocess
 import sys
 import time
@@ -20,7 +21,6 @@ import time
 from dotenv import load_dotenv
 
 from heim_agent import notify
-
 
 # Sekunden zwischen den Versuchen: gut sieben Minuten insgesamt — laenger als
 # ein DNS-Schluckauf, kuerzer als der naechste Watchdog-Lauf.
@@ -33,16 +33,15 @@ def main() -> None:
     try:
         log = subprocess.run(
             ["journalctl", "-u", einheit, "-n", "20", "--no-pager"],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True,
+            text=True,
+            timeout=15,
         ).stdout
     except Exception as e:  # noqa: BLE001 — die Meldung ist wichtiger als das Log
         log = f"(Log nicht lesbar: {e})"
 
     betreff = f"{einheit} ist fehlgeschlagen"
-    text = (
-        f"Die Einheit {einheit} hat mit einem Fehler geendet.\n\n"
-        f"Letzte Zeilen:\n{log}"
-    )
+    text = f"Die Einheit {einheit} hat mit einem Fehler geendet.\n\nLetzte Zeilen:\n{log}"
     for pause in (*PAUSEN, None):
         if notify.send(betreff, text):
             return

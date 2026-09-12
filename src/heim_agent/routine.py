@@ -18,6 +18,7 @@ Aufgabe über die API, gegen das Budget. Der Aufbau läuft also weiter,
 liefert schlechtere Antworten und kostet Geld. Ein stiller Fehler, der
 Rechnungen erzeugt, ist schlimmer als ein lauter, der es nicht tut.
 """
+
 import json
 import logging
 import os
@@ -38,16 +39,18 @@ log = logging.getLogger("routine")
 class RoutineProfil:
     """Eine Routine ist Fire-URL + Token + Konsument — je Profil eigene."""
 
-    name: str          # fuer Logzeilen und FEHLER_MARKE-Suffix
+    name: str  # fuer Logzeilen und FEHLER_MARKE-Suffix
     url_env: str
     key_env: str
     konsument: str
 
 
-RECHERCHE = RoutineProfil("recherche", "CLAUDE_ROUTINE_FIRE_URL",
-                          "CLAUDE_ROUTINE_API_KEY", "heim-agent")
-SPRACHKURS = RoutineProfil("sprachkurs", "CLAUDE_SPRACHKURS_FIRE_URL",
-                           "CLAUDE_SPRACHKURS_API_KEY", "sprachkurs")
+RECHERCHE = RoutineProfil(
+    "recherche", "CLAUDE_ROUTINE_FIRE_URL", "CLAUDE_ROUTINE_API_KEY", "heim-agent"
+)
+SPRACHKURS = RoutineProfil(
+    "sprachkurs", "CLAUDE_SPRACHKURS_FIRE_URL", "CLAUDE_SPRACHKURS_API_KEY", "sprachkurs"
+)
 PROFILE = (RECHERCHE, SPRACHKURS)
 
 # Die Schnittstelle ist ausdruecklich experimentell und kann sich aendern.
@@ -74,9 +77,7 @@ def konfiguriert(profil: RoutineProfil) -> bool:
     return bool(os.environ.get(profil.url_env) and os.environ.get(profil.key_env))
 
 
-def kandidaten(
-    conn: psycopg.Connection, konsument: str = "heim-agent"
-) -> list[dict[str, Any]]:
+def kandidaten(conn: psycopg.Connection, konsument: str = "heim-agent") -> list[dict[str, Any]]:
     """Faellige Aufgaben, fuer die gerade kein Schuss unterwegs ist.
 
     Aufgaben in Bearbeitung stehen auf 'running' und fallen damit von selbst
@@ -158,17 +159,14 @@ def fire(profil: RoutineProfil) -> str | None:
     except urllib.error.HTTPError as e:
         # Der Fehlertext sagt, was los ist — abgelaufener Token, geloeschte
         # Routine, geaenderte Beta-Kennung. Ohne ihn sucht man blind.
-        log.error("Routine abgelehnt (%s): %s", e.code,
-                  e.read()[:200].decode("utf-8", "replace"))
+        log.error("Routine abgelehnt (%s): %s", e.code, e.read()[:200].decode("utf-8", "replace"))
         return None
     except (urllib.error.URLError, OSError, ValueError) as e:
         log.error("Routine nicht erreichbar: %s", e)
         return None
 
 
-def _fehler_melden(
-    conn: psycopg.Connection, profil: RoutineProfil, notifier, anzahl: int
-) -> None:
+def _fehler_melden(conn: psycopg.Connection, profil: RoutineProfil, notifier, anzahl: int) -> None:
     """Hoechstens eine Mail pro Stunde — sonst wird aus einem abgelaufenen
     Token ein volles Postfach, und die eine wichtige Mail geht darin unter.
     """
@@ -198,9 +196,7 @@ def _fehler_melden(
     )
 
 
-def maybe_fire(
-    conn: psycopg.Connection, profil: RoutineProfil, notifier=None
-) -> str | None:
+def maybe_fire(conn: psycopg.Connection, profil: RoutineProfil, notifier=None) -> str | None:
     """Feuern, falls Arbeit da ist. Rueckgabe: die Session-URL, sonst None."""
     if not konfiguriert(profil):
         return None
@@ -216,6 +212,7 @@ def maybe_fire(
     # Erst nach dem Erfolg markieren: ein Fehlschlag darf die Aufgaben nicht
     # zehn Minuten sperren, ohne dass je eine Sitzung lief.
     markieren(conn, [t["id"] for t in offen])
-    log.info("Routine '%s' ausgeloest fuer %d Aufgabe(n): %s",
-              profil.name, len(offen), session or "—")
+    log.info(
+        "Routine '%s' ausgeloest fuer %d Aufgabe(n): %s", profil.name, len(offen), session or "—"
+    )
     return session

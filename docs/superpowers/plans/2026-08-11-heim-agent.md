@@ -315,6 +315,7 @@ Run: `.venv/bin/pytest tests/test_queue.py -v` — Expected: FAIL (`No module na
 ```python
 # src/heim_agent/queue.py
 """Task-Queue auf agent_tasks — der Vertrag zwischen Telefon, MCP und Worker."""
+
 import json
 from datetime import datetime
 from typing import Any
@@ -340,8 +341,15 @@ def add_task(
                            deliver_to, payload_json, scheduled_for)
         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
         """,
-        (source, agent_type, description, deliver_via, deliver_to,
-         json.dumps(payload) if payload is not None else None, scheduled_for),
+        (
+            source,
+            agent_type,
+            description,
+            deliver_via,
+            deliver_to,
+            json.dumps(payload) if payload is not None else None,
+            scheduled_for,
+        ),
     ).fetchone()
     conn.commit()
     return row[0]
@@ -393,9 +401,7 @@ def list_tasks(
                 (status, limit),
             ).fetchall()
         else:
-            rows = cur.execute(
-                "SELECT * FROM tasks ORDER BY id DESC LIMIT %s", (limit,)
-            ).fetchall()
+            rows = cur.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
     return rows
 
 
@@ -406,8 +412,7 @@ def get_task(conn: psycopg.Connection, task_id: int) -> dict[str, Any] | None:
 
 def cancel_task(conn: psycopg.Connection, task_id: int) -> bool:
     cur = conn.execute(
-        "UPDATE tasks SET status='cancelled', finished_at=now() "
-        "WHERE id=%s AND status='queued'",
+        "UPDATE tasks SET status='cancelled', finished_at=now() WHERE id=%s AND status='queued'",
         (task_id,),
     )
     conn.commit()
@@ -465,8 +470,11 @@ def remote(tmp_path):
 
 def _enqueue(q):
     return q.enqueue(
-        agent_type="research", description="Fahrzeit Stuttgart-Sindelfingen",
-        deliver_via="email", deliver_to="x@example.com", payload={"a": 1},
+        agent_type="research",
+        description="Fahrzeit Stuttgart-Sindelfingen",
+        deliver_via="email",
+        deliver_to="x@example.com",
+        payload={"a": 1},
     )
 
 
@@ -490,8 +498,11 @@ def test_fallback_bei_db_ausfall(tmp_path):
 def test_flush_schiebt_lokale_aufgaben_nach(remote, tmp_path):
     # Aufgabe liegt im lokalen Puffer, Verbindung ist wieder da
     remote._fallback.enqueue(
-        agent_type="reminder", description="Brot!", deliver_via="email",
-        deliver_to=None, payload={},
+        agent_type="reminder",
+        description="Brot!",
+        deliver_via="email",
+        deliver_to=None,
+        payload={},
     )
     _enqueue(remote)  # erfolgreicher enqueue stößt flush an
     with psycopg.connect(TEST_URL) as conn:
@@ -540,8 +551,11 @@ class RemoteTaskQueue:
             return task_id
         except psycopg.Error:
             return self._fallback.enqueue(
-                agent_type=agent_type, description=description,
-                deliver_via=deliver_via, deliver_to=deliver_to, payload=payload,
+                agent_type=agent_type,
+                description=description,
+                deliver_via=deliver_via,
+                deliver_to=deliver_to,
+                payload=payload,
             )
 
     def _insert(self, agent_type, description, deliver_via, deliver_to, payload) -> int:
@@ -552,8 +566,14 @@ class RemoteTaskQueue:
                                    deliver_via, deliver_to, payload_json)
                 VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
                 """,
-                (self.SOURCE, agent_type, description, deliver_via,
-                 deliver_to, json.dumps(payload)),
+                (
+                    self.SOURCE,
+                    agent_type,
+                    description,
+                    deliver_via,
+                    deliver_to,
+                    json.dumps(payload),
+                ),
             ).fetchone()
             conn.commit()
             return row[0]
@@ -563,7 +583,9 @@ class RemoteTaskQueue:
         for task in self._fallback.list_pending():
             try:
                 self._insert(
-                    task["agent_type"], task["description"], task["deliver_via"],
+                    task["agent_type"],
+                    task["description"],
+                    task["deliver_via"],
                     task["deliver_to"],
                     json.loads(task["payload_json"]) if task["payload_json"] else {},
                 )
@@ -691,6 +713,7 @@ Run: `.venv/bin/pytest tests/test_mcp_server.py -v` — Expected: FAIL (Modul fe
 ```python
 # src/heim_agent/mcp_server.py
 """home-mcp — die Hände für claude.ai. Nur Queue-Werkzeuge, kein Shell, kein FS."""
+
 import json
 import logging
 import os
@@ -714,6 +737,7 @@ def _connect() -> psycopg.Connection:
 def add_task(description: str, agent_type: str = "research") -> str:
     """Neue Aufgabe in die Heim-Queue legen. agent_type: research|reminder|booking|other."""
     from heim_agent import queue
+
     log.info("add_task: %s", description[:80])
     conn = _connect()
     try:
@@ -729,6 +753,7 @@ def add_task(description: str, agent_type: str = "research") -> str:
 def list_tasks(status: str = "") -> str:
     """Aufgaben auflisten. status leer = alle; sonst queued|running|done|failed|cancelled."""
     from heim_agent import queue
+
     conn = _connect()
     try:
         rows = queue.list_tasks(conn, status=status or None)
@@ -737,8 +762,7 @@ def list_tasks(status: str = "") -> str:
     if not rows:
         return "Keine Aufgaben gefunden."
     return "\n".join(
-        f"#{r['id']} [{r['status']}] ({r['source']}) {r['description'][:100]}"
-        for r in rows
+        f"#{r['id']} [{r['status']}] ({r['source']}) {r['description'][:100]}" for r in rows
     )
 
 
@@ -746,6 +770,7 @@ def list_tasks(status: str = "") -> str:
 def get_task_result(task_id: int) -> str:
     """Ergebnis und Status einer Aufgabe abrufen."""
     from heim_agent import queue
+
     conn = _connect()
     try:
         t = queue.get_task(conn, task_id)
@@ -754,9 +779,15 @@ def get_task_result(task_id: int) -> str:
     if t is None:
         return f"Aufgabe #{task_id} gibt es nicht."
     return json.dumps(
-        {"id": t["id"], "status": t["status"], "description": t["description"],
-         "result": t["result"], "error": t["error"]},
-        ensure_ascii=False, default=str,
+        {
+            "id": t["id"],
+            "status": t["status"],
+            "description": t["description"],
+            "result": t["result"],
+            "error": t["error"],
+        },
+        ensure_ascii=False,
+        default=str,
     )
 
 
@@ -764,13 +795,17 @@ def get_task_result(task_id: int) -> str:
 def cancel_task(task_id: int) -> str:
     """Noch nicht gestartete Aufgabe abbrechen."""
     from heim_agent import queue
+
     conn = _connect()
     try:
         ok = queue.cancel_task(conn, task_id)
     finally:
         conn.close()
-    return f"Aufgabe #{task_id} abgebrochen." if ok else \
-        f"Aufgabe #{task_id} läuft schon oder ist fertig — nicht abgebrochen."
+    return (
+        f"Aufgabe #{task_id} abgebrochen."
+        if ok
+        else f"Aufgabe #{task_id} läuft schon oder ist fertig — nicht abgebrochen."
+    )
 
 
 def main() -> None:
@@ -905,7 +940,9 @@ from heim_agent.processor import HAIKU_IN_USD, HAIKU_OUT_USD, process_task
 def _mock_client(text: str, input_tokens=1000, output_tokens=200, searches=0):
     client = MagicMock()
     resp = MagicMock()
-    block = MagicMock(); block.type = "text"; block.text = text
+    block = MagicMock()
+    block.type = "text"
+    block.text = text
     resp.content = [block]
     resp.usage.input_tokens = input_tokens
     resp.usage.output_tokens = output_tokens
@@ -915,10 +952,15 @@ def _mock_client(text: str, input_tokens=1000, output_tokens=200, searches=0):
 
 
 def test_einfache_aufgabe():
-    payload = json.dumps({"answer": "Etwa 25 Minuten über die A81.", "recurring": False, "next_run": None})
+    payload = json.dumps(
+        {"answer": "Etwa 25 Minuten über die A81.", "recurring": False, "next_run": None}
+    )
     client = _mock_client(payload)
-    out = process_task(client, {"id": 1, "description": "Fahrzeit?", "agent_type": "research"},
-                       model="claude-haiku-4-5")
+    out = process_task(
+        client,
+        {"id": 1, "description": "Fahrzeit?", "agent_type": "research"},
+        model="claude-haiku-4-5",
+    )
     assert out.result == "Etwa 25 Minuten über die A81."
     assert out.next_run is None
     expected = 1000 / 1e6 * HAIKU_IN_USD + 200 / 1e6 * HAIKU_OUT_USD
@@ -926,19 +968,24 @@ def test_einfache_aufgabe():
 
 
 def test_wiederkehrende_aufgabe_liefert_next_run():
-    payload = json.dumps({"answer": "Nachrichten: ...", "recurring": True,
-                          "next_run": "2026-08-12T06:00:00+00:00"})
+    payload = json.dumps(
+        {"answer": "Nachrichten: ...", "recurring": True, "next_run": "2026-08-12T06:00:00+00:00"}
+    )
     client = _mock_client(payload, searches=2)
-    out = process_task(client, {"id": 2, "description": "jeden Tag News", "agent_type": "research"},
-                       model="claude-haiku-4-5")
+    out = process_task(
+        client,
+        {"id": 2, "description": "jeden Tag News", "agent_type": "research"},
+        model="claude-haiku-4-5",
+    )
     assert out.next_run == datetime.fromisoformat("2026-08-12T06:00:00+00:00")
     assert out.cost_usd > 2 * 0.01  # Web-Suchen eingepreist
 
 
 def test_kaputtes_json_faellt_auf_rohtext_zurueck():
     client = _mock_client("kein json")
-    out = process_task(client, {"id": 3, "description": "x", "agent_type": "other"},
-                       model="claude-haiku-4-5")
+    out = process_task(
+        client, {"id": 3, "description": "x", "agent_type": "other"}, model="claude-haiku-4-5"
+    )
     assert out.result == "kein json"
     assert out.next_run is None
 ```
@@ -952,6 +999,7 @@ Run: `.venv/bin/pytest tests/test_processor.py -v` — Expected: FAIL (Modul feh
 ```python
 # src/heim_agent/processor.py
 """Eine Aufgabe mit Haiku + Web-Suche erledigen. Reine Logik, kein DB-Zugriff."""
+
 import json
 from dataclasses import dataclass
 from datetime import datetime
@@ -959,9 +1007,9 @@ from typing import Any
 
 import anthropic
 
-HAIKU_IN_USD = 1.00    # $/Mio. Input-Token  (claude-haiku-4-5)
-HAIKU_OUT_USD = 5.00   # $/Mio. Output-Token
-SEARCH_USD = 0.01      # $ pro Web-Suche ($10/1000)
+HAIKU_IN_USD = 1.00  # $/Mio. Input-Token  (claude-haiku-4-5)
+HAIKU_OUT_USD = 5.00  # $/Mio. Output-Token
+SEARCH_USD = 0.01  # $ pro Web-Suche ($10/1000)
 
 SYSTEM = """Du bist der Heim-Agent von Florian und arbeitest Aufgaben ab, die er
 per Telefon oder Chat delegiert hat. Recherchiere mit der Web-Suche, wo nötig.
@@ -984,8 +1032,9 @@ def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) 
         max_tokens=2048,
         system=SYSTEM,
         tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
-        messages=[{"role": "user", "content":
-                   f"Aufgabe ({task['agent_type']}): {task['description']}"}],
+        messages=[
+            {"role": "user", "content": f"Aufgabe ({task['agent_type']}): {task['description']}"}
+        ],
     )
     text = next((b.text for b in resp.content if b.type == "text"), "")
 
@@ -993,9 +1042,11 @@ def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) 
     stu = getattr(resp.usage, "server_tool_use", None)
     if stu is not None:
         searches = getattr(stu, "web_search_requests", 0) or 0
-    cost = (resp.usage.input_tokens / 1e6 * HAIKU_IN_USD
-            + resp.usage.output_tokens / 1e6 * HAIKU_OUT_USD
-            + searches * SEARCH_USD)
+    cost = (
+        resp.usage.input_tokens / 1e6 * HAIKU_IN_USD
+        + resp.usage.output_tokens / 1e6 * HAIKU_OUT_USD
+        + searches * SEARCH_USD
+    )
 
     answer, next_run = text, None
     try:
@@ -1051,8 +1102,9 @@ def _task(db, desc="Fahrzeit?"):
 def test_erfolg_setzt_done_und_bucht_kosten(db):
     tid = _task(db)
     notify = MagicMock()
-    with patch("heim_agent.worker.process_task",
-               return_value=ProcessResult("25 Minuten", 0.002, None)):
+    with patch(
+        "heim_agent.worker.process_task", return_value=ProcessResult("25 Minuten", 0.002, None)
+    ):
         assert run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify) is True
     t = queue.get_task(db, tid)
     assert t["status"] == "done" and t["result"] == "25 Minuten"
@@ -1086,9 +1138,11 @@ def test_budget_erreicht_stoppt_laut(db):
 def test_wiederkehr_legt_folgeaufgabe_an(db):
     _task(db, desc="jeden Tag News")
     from datetime import datetime, timezone
+
     nxt = datetime(2026, 8, 12, 6, 0, tzinfo=timezone.utc)
-    with patch("heim_agent.worker.process_task",
-               return_value=ProcessResult("News: ...", 0.01, nxt)):
+    with patch(
+        "heim_agent.worker.process_task", return_value=ProcessResult("News: ...", 0.01, nxt)
+    ):
         run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=MagicMock())
     queued = queue.list_tasks(db, status="queued")
     assert len(queued) == 1 and queued[0]["scheduled_for"] is not None
@@ -1103,6 +1157,7 @@ Run: `.venv/bin/pytest tests/test_worker.py -v` — Expected: FAIL.
 ```python
 # src/heim_agent/notify.py
 """Benachrichtigungen. Bis Home Assistant steht: E-Mail via SMTP."""
+
 import logging
 import os
 import smtplib
@@ -1136,6 +1191,7 @@ def send(subject: str, body: str) -> None:
 Konstruktionsprinzip: Kein Fehlerpfad endet still. Jeder Fehlschlag steht in
 der DB UND wird benachrichtigt. Das Budget ist ein harter Deckel.
 """
+
 import logging
 import os
 import time
@@ -1208,9 +1264,13 @@ def run_once(conn, client, *, model: str, budget_usd: float, notify) -> bool:
     _add_spend(conn, out.cost_usd)
     if out.next_run is not None:
         queue.add_task(
-            conn, source="worker", agent_type=task["agent_type"],
-            description=task["description"], deliver_via=task.get("deliver_via"),
-            deliver_to=task.get("deliver_to"), scheduled_for=out.next_run,
+            conn,
+            source="worker",
+            agent_type=task["agent_type"],
+            description=task["description"],
+            deliver_via=task.get("deliver_via"),
+            deliver_to=task.get("deliver_to"),
+            scheduled_for=out.next_run,
         )
     notify(
         f"Aufgabe #{task['id']} erledigt",
@@ -1231,8 +1291,7 @@ def main() -> None:
         try:
             with psycopg.connect(url, connect_timeout=10) as conn:
                 _heartbeat(conn)
-                while run_once(conn, client, model=model, budget_usd=budget,
-                               notify=notify.send):
+                while run_once(conn, client, model=model, budget_usd=budget, notify=notify.send):
                     _heartbeat(conn)
         except psycopg.Error as e:
             log.error("DB nicht erreichbar: %s", e)  # nächster Poll versucht es neu

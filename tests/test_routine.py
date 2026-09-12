@@ -10,7 +10,8 @@ class FakeAntwort:
     def __init__(self, status=202, body=None):
         self.status = status
         self._body = json.dumps(
-            body or {
+            body
+            or {
                 "claude_code_session_id": "session_01ABC",
                 "claude_code_session_url": "https://claude.ai/code/session_01ABC",
                 "type": "routine_fire",
@@ -29,14 +30,16 @@ class FakeAntwort:
 
 @pytest.fixture
 def routine_env(monkeypatch):
-    monkeypatch.setenv("CLAUDE_ROUTINE_FIRE_URL",
-                       "https://api.anthropic.com/v1/claude_code/routines/trig_X/fire")
+    monkeypatch.setenv(
+        "CLAUDE_ROUTINE_FIRE_URL", "https://api.anthropic.com/v1/claude_code/routines/trig_X/fire"
+    )
     monkeypatch.setenv("CLAUDE_ROUTINE_API_KEY", "sk-ant-oat01-testtoken")
 
 
 @pytest.fixture
 def schuesse(monkeypatch, routine_env):
     """Faengt die POSTs ab; Erfolg ist steuerbar."""
+
     class Protokoll(list):
         status = 202
 
@@ -44,8 +47,11 @@ def schuesse(monkeypatch, routine_env):
             self.append(req)
             if self.status >= 400:
                 raise urllib.error.HTTPError(
-                    req.full_url, self.status, "Unauthorized", {},
-                    __import__("io").BytesIO(b'{"error":"expired"}')
+                    req.full_url,
+                    self.status,
+                    "Unauthorized",
+                    {},
+                    __import__("io").BytesIO(b'{"error":"expired"}'),
                 )
             return FakeAntwort(self.status)
 
@@ -67,19 +73,24 @@ def mails(monkeypatch):
 
 
 def _offen(db, **kw):
-    return queue.add_task(db, source="telefon-ki", agent_type="research",
-                          description="Wie weit ist es nach Rom?", **kw)
+    return queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="Wie weit ist es nach Rom?",
+        **kw,
+    )
 
 
 # --- Kandidaten -------------------------------------------------------------
+
 
 def test_faellige_offene_aufgabe_ist_kandidat(db):
     task_id = _offen(db)
     assert [k["id"] for k in routine.kandidaten(db)] == [task_id]
 
 
-def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(
-        db, monkeypatch, routine_env):
+def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(db, monkeypatch, routine_env):
     # routine_env setzt CLAUDE_ROUTINE_* — lokal stand das zufaellig in
     # der .env, auf dem CI-Runner nicht: dort feuerte RECHERCHE nie.
     monkeypatch.setenv("CLAUDE_SPRACHKURS_FIRE_URL", "https://x/fire")
@@ -90,7 +101,7 @@ def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(
     db.execute("INSERT INTO tasks (source, agent_type, description) VALUES ('t','research','x')")
     db.commit()
     routine.maybe_fire(db, routine.SPRACHKURS)
-    assert geschossen == []          # nichts fuer den Sprachkurs
+    assert geschossen == []  # nichts fuer den Sprachkurs
     routine.maybe_fire(db, routine.RECHERCHE)
     assert geschossen == ["recherche"]
 
@@ -141,8 +152,9 @@ def test_frisch_gefeuerte_aufgabe_ist_kein_kandidat(db):
 
 def test_nach_der_sperrfrist_wieder_kandidat(db):
     task_id = _offen(db)
-    db.execute("UPDATE tasks SET routine_fired_at = now() - interval '11 minutes', "
-               "routine_fires = 1")
+    db.execute(
+        "UPDATE tasks SET routine_fired_at = now() - interval '11 minutes', routine_fires = 1"
+    )
     db.commit()
     assert [k["id"] for k in routine.kandidaten(db)] == [task_id]
 
@@ -150,13 +162,13 @@ def test_nach_der_sperrfrist_wieder_kandidat(db):
 def test_nach_drei_anlaeufen_wird_nicht_mehr_gefeuert(db):
     """Sonst erzeugt eine Aufgabe, die Cowork liegen laesst, ewig Sitzungen."""
     _offen(db)
-    db.execute("UPDATE tasks SET routine_fired_at = now() - interval '1 hour', "
-               "routine_fires = 3")
+    db.execute("UPDATE tasks SET routine_fired_at = now() - interval '1 hour', routine_fires = 3")
     db.commit()
     assert routine.kandidaten(db) == []
 
 
 # --- Abgestuerzte (geclaimte, nie beendete) Auswertungen --------------------
+
 
 def test_abgestuerzte_sprachkurs_aufgabe_wird_wieder_kandidat(db):
     """Eine Sitzung, die 'running' gesetzt und dann nie beendet hat — kein
@@ -187,18 +199,14 @@ def test_abgestuerzte_heim_agent_aufgabe_taucht_nicht_fuer_sprachkurs_auf(db):
     Sprachkurs-Routine fremde (heim-agent) Aufgaben."""
     _offen(db)
     queue.claim_task(db)
-    db.execute(
-        "UPDATE tasks SET started_at = now() - interval '11 minutes'"
-    )
+    db.execute("UPDATE tasks SET started_at = now() - interval '11 minutes'")
     db.commit()
     assert routine.kandidaten(db, konsument="sprachkurs") == []
     # Fuer heim-agent selbst ist sie weiterhin sichtbar:
     assert len(routine.kandidaten(db, konsument="heim-agent")) == 1
 
 
-def test_haengengebliebener_auftrag_feuert_im_sperr_takt_nicht_im_poll_takt(
-    db, monkeypatch, mails
-):
+def test_haengengebliebener_auftrag_feuert_im_sperr_takt_nicht_im_poll_takt(db, monkeypatch, mails):
     """Wave-Nachpruefung: markieren() setzt routine_fired_at auch im
     Stale-Zweig, aber ohne dessen eigene Pacing-Bedingung waere derselbe
     abgestuerzte Auftrag bei jedem Poll (alle 60s) sofort wieder ein
@@ -246,6 +254,7 @@ def test_haengengebliebener_auftrag_feuert_im_sperr_takt_nicht_im_poll_takt(
 
 # --- Feuern -----------------------------------------------------------------
 
+
 def test_ein_schuss_fuer_mehrere_aufgaben(db, schuesse, mails):
     """Eine Sitzung leert die ganze Warteschlange — fuenf Aufgaben, ein POST."""
     for _ in range(5):
@@ -289,6 +298,7 @@ def test_erfolg_gibt_die_session_url_zurueck(db, schuesse, mails):
 
 # --- Fehlschlaege -----------------------------------------------------------
 
+
 def test_fehlschlag_markiert_nicht(db, schuesse, mails):
     """Sonst waere die Aufgabe zehn Minuten gesperrt, ohne dass je jemand lief."""
     _offen(db)
@@ -319,8 +329,10 @@ def test_nach_einer_stunde_wieder_eine_mail(db, schuesse, mails):
     _offen(db)
     schuesse.status = 401
     routine.maybe_fire(db, routine.RECHERCHE)
-    db.execute("UPDATE heartbeat SET seen_at = now() - interval '61 minutes' "
-               "WHERE name = %s", (f"routine_fire_error_{routine.RECHERCHE.name}",))
+    db.execute(
+        "UPDATE heartbeat SET seen_at = now() - interval '61 minutes' WHERE name = %s",
+        (f"routine_fire_error_{routine.RECHERCHE.name}",),
+    )
     db.commit()
     routine.maybe_fire(db, routine.RECHERCHE)
     assert len(mails) == 2
@@ -339,13 +351,13 @@ def test_netzausfall_ist_kein_absturz(db, schuesse, mails, monkeypatch):
 
 # --- Nicht konfiguriert -----------------------------------------------------
 
+
 def test_ohne_konfiguration_passiert_nichts(db, monkeypatch, mails):
     """Ohne Routine laeuft der Aufbau wie vorher: Cowork fragt selbst nach."""
     monkeypatch.delenv("CLAUDE_ROUTINE_FIRE_URL", raising=False)
     monkeypatch.delenv("CLAUDE_ROUTINE_API_KEY", raising=False)
     gerufen = []
-    monkeypatch.setattr(routine.urllib.request, "urlopen",
-                        lambda *a, **k: gerufen.append(a))
+    monkeypatch.setattr(routine.urllib.request, "urlopen", lambda *a, **k: gerufen.append(a))
     _offen(db)
     assert routine.maybe_fire(db, routine.RECHERCHE) is None
     assert gerufen == []

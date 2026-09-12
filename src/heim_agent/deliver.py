@@ -7,12 +7,13 @@ dorthin, wo Florian es sieht: per E-Mail oder als Rückruf über telefon-ki.
 Grundsatz wie überall hier: kein Zustellversuch endet still. Was nicht
 ankommt, bleibt als unzugestellt sichtbar, statt als erledigt zu gelten.
 """
+
 import json
 import logging
 import os
-from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -72,7 +73,7 @@ def pending(conn: psycopg.Connection, limit: int = 20) -> list[dict[str, Any]]:
             """,
             (max(MAX_ATTEMPTS, CALLBACK_ATTEMPTS), limit),
         ).fetchall()
-    jetzt = datetime.now(timezone.utc)
+    jetzt = datetime.now(UTC)
     return [r for r in rows if _faellig(r, jetzt)]
 
 
@@ -133,9 +134,9 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
     token = antwort.token_erzeugen(conn, task["id"])
     ruecklauf = os.environ.get("NOTIFY_REPLY_TO") or os.environ.get("IMAP_USER", "")
     hinweis_antwort = (
-        "\n\nDu kannst auf diese Mail antworten — daraus wird eine "
-        "Folgeaufgabe zur selben Sache."
-        if ruecklauf else ""
+        "\n\nDu kannst auf diese Mail antworten — daraus wird eine Folgeaufgabe zur selben Sache."
+        if ruecklauf
+        else ""
     )
 
     # R-F5: Karins Ergebnis ist Camilles Brief, kein Report. Formatierung
@@ -153,8 +154,7 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
         praefix = False
     else:
         betreff = f"Aufgabe erledigt [#{task['id']}-{token}]"
-        text = f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}" \
-               f"{hinweis_antwort}"
+        text = f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}{hinweis_antwort}"
         praefix = True
 
     return notify.send(
@@ -195,18 +195,25 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
                 # Fuenfmal geklingelt, nie vorgelesen. Der Weg ueber das
                 # Telefon fuehrt offenbar nicht zum Ziel — dann lieber eine
                 # Mail als ein Ergebnis, das niemand je sieht.
-                if _mail(conn, task,
-                         f"Hinweis: Das Telefon wurde {versuche}-mal "
-                         "angerufen, das Ergebnis aber nie vorgelesen. "
-                         "Deshalb kommt es per Mail."):
+                if _mail(
+                    conn,
+                    task,
+                    f"Hinweis: Das Telefon wurde {versuche}-mal "
+                    "angerufen, das Ergebnis aber nie vorgelesen. "
+                    "Deshalb kommt es per Mail.",
+                ):
                     _mark_delivered(conn, task["id"])
-                    log.info("#%s nach %d stummen Rueckrufen per Mail zugestellt",
-                             task["id"], versuche)
+                    log.info(
+                        "#%s nach %d stummen Rueckrufen per Mail zugestellt", task["id"], versuche
+                    )
                     return True
                 return False
-            log.info("#%s: Telefon klingelt (Versuch %d) — zugestellt gilt es "
-                     "erst, wenn telefon-ki das Vorlesen meldet",
-                     task["id"], versuche)
+            log.info(
+                "#%s: Telefon klingelt (Versuch %d) — zugestellt gilt es "
+                "erst, wenn telefon-ki das Vorlesen meldet",
+                task["id"],
+                versuche,
+            )
             return False
         geschafft = False
     elif weg == "email":

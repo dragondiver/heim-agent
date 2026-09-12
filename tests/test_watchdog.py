@@ -4,6 +4,7 @@ Am 14.08. waren vier von fünf Fehlern stumm. Jeder einzelne wäre hier
 aufgefallen: der Connector mit 404, der stehende Worker, das Ergebnis, das
 nie ankam.
 """
+
 import urllib.error
 from typing import Any
 
@@ -50,6 +51,7 @@ def _puls(db, alter_minuten=0):
 
 # --- Puls -------------------------------------------------------------------
 
+
 def test_frischer_puls_ist_kein_befund(db, kein_mcp):
     _puls(db, 1)
     assert watchdog.pruefe(db) == []
@@ -67,6 +69,7 @@ def test_gar_kein_puls_wird_gemeldet(db, kein_mcp):
 
 
 # --- MCP --------------------------------------------------------------------
+
 
 @pytest.fixture
 def mcp_env(monkeypatch):
@@ -86,8 +89,7 @@ def test_erreichbarer_connector_ist_kein_befund(db, monkeypatch, mcp_env):
         def __exit__(self, *a):
             return False
 
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen",
-                        lambda req, timeout=None: Antwort())
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda req, timeout=None: Antwort())
     assert watchdog.pruefe(db) == []
 
 
@@ -116,6 +118,7 @@ def test_connector_offline_wird_gemeldet(db, monkeypatch, mcp_env):
 
 
 # --- Zweiter MCP-Probe (Sprachkurs) ------------------------------------------
+
 
 @pytest.fixture
 def sprachkurs_mcp_env(monkeypatch):
@@ -170,11 +173,17 @@ def test_beide_mcp_connectoren_werden_unabhaengig_geprueft(
 
 # --- Liegengebliebenes ------------------------------------------------------
 
+
 def test_unzustellbares_ergebnis_wird_gemeldet(db, kein_mcp):
     """Bisher stand das nur als ERROR im Log, und Logs liest niemand."""
     _puls(db, 1)
-    task_id = queue.add_task(db, source="telefon-ki", agent_type="research",
-                             description="Faehrpreise?", deliver_via="email")
+    task_id = queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="Faehrpreise?",
+        deliver_via="email",
+    )
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Ergebnis")
     db.execute("UPDATE tasks SET delivery_attempts = 5 WHERE id = %s", (task_id,))
@@ -187,8 +196,13 @@ def test_unzustellbares_ergebnis_wird_gemeldet(db, kein_mcp):
 
 def test_noch_laufende_versuche_sind_kein_befund(db, kein_mcp):
     _puls(db, 1)
-    task_id = queue.add_task(db, source="telefon-ki", agent_type="research",
-                             description="Faehrpreise?", deliver_via="email")
+    task_id = queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="Faehrpreise?",
+        deliver_via="email",
+    )
     queue.claim_task(db)
     queue.complete_task(db, task_id, "Ergebnis")
     db.execute("UPDATE tasks SET delivery_attempts = 1 WHERE id = %s", (task_id,))
@@ -198,6 +212,7 @@ def test_noch_laufende_versuche_sind_kein_befund(db, kein_mcp):
 
 
 # --- Melden -----------------------------------------------------------------
+
 
 def test_befund_geht_als_mail_raus(db, kein_mcp, mails):
     _puls(db, 30)
@@ -216,8 +231,9 @@ def test_zweiter_lauf_meldet_nicht_nochmal(db, kein_mcp, mails):
 def test_nach_einer_stunde_wieder(db, kein_mcp, mails):
     _puls(db, 30)
     watchdog.lauf(db, notifier=mails.send)
-    db.execute("UPDATE heartbeat SET seen_at = now() - interval '61 minutes' "
-               "WHERE name = 'wd_puls'")
+    db.execute(
+        "UPDATE heartbeat SET seen_at = now() - interval '61 minutes' WHERE name = 'wd_puls'"
+    )
     db.commit()
     _puls(db, 30)
     watchdog.lauf(db, notifier=mails.send)
@@ -245,6 +261,7 @@ def test_eine_kaputte_pruefung_reisst_die_anderen_nicht_mit(db, monkeypatch, kei
 
 
 # --- Der Waechter wird selbst bewacht ---------------------------------------
+
 
 def test_watchdog_einheit_meldet_eigenes_scheitern():
     """Am 14.08. starb der Waechter fuenfmal, ohne dass es jemand erfuhr."""
@@ -305,11 +322,11 @@ def test_alarm_schickt_mail_mit_log(monkeypatch):
     from heim_agent import alarm
 
     gesendet = []
-    monkeypatch.setattr(alarm.notify, "send",
-                        lambda b, t: gesendet.append((b, t)) or True)
+    monkeypatch.setattr(alarm.notify, "send", lambda b, t: gesendet.append((b, t)) or True)
     monkeypatch.setattr(alarm.sys, "argv", ["alarm", "heim-watchdog.service"])
-    monkeypatch.setattr(alarm.subprocess, "run",
-                        lambda *a, **k: type("R", (), {"stdout": "Exit 2"})())
+    monkeypatch.setattr(
+        alarm.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": "Exit 2"})()
+    )
 
     alarm.main()
 
@@ -323,12 +340,12 @@ def _alarm_umgebung(monkeypatch, antworten):
 
     ergebnisse = list(antworten)
     aufrufe, pausen = [], []
-    monkeypatch.setattr(alarm.notify, "send",
-                        lambda b, t: aufrufe.append(b) or ergebnisse.pop(0))
+    monkeypatch.setattr(alarm.notify, "send", lambda b, t: aufrufe.append(b) or ergebnisse.pop(0))
     monkeypatch.setattr(alarm.time, "sleep", lambda s: pausen.append(s))
     monkeypatch.setattr(alarm.sys, "argv", ["alarm", "heim-watchdog.service"])
-    monkeypatch.setattr(alarm.subprocess, "run",
-                        lambda *a, **k: type("R", (), {"stdout": "Exit 2"})())
+    monkeypatch.setattr(
+        alarm.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": "Exit 2"})()
+    )
     return alarm, aufrufe, pausen
 
 

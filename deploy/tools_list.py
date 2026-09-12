@@ -7,6 +7,7 @@ Cowork, ein Parameter existiere nicht — die Dateien sagten das Gegenteil,
 und erst diese Abfrage zeigte, dass der Server ihn sehr wohl ausliefert.
 Dateien anzuschauen beantwortet die Frage nicht; der laufende Prozess schon.
 """
+
 import json
 import os
 import urllib.request
@@ -41,11 +42,14 @@ def nutzlast(text):
     return json.loads(text) if text.strip() else {}
 
 
-sid, roh = ruf("initialize", {
-    "protocolVersion": "2025-06-18",
-    "capabilities": {},
-    "clientInfo": {"name": "pruefung", "version": "0"},
-})
+sid, roh = ruf(
+    "initialize",
+    {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "pruefung", "version": "0"},
+    },
+)
 ruf("notifications/initialized", sitzung=sid, ist_notiz=True)
 _, roh = ruf("tools/list", sitzung=sid)
 for w in nutzlast(roh)["result"]["tools"]:

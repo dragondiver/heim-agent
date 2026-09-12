@@ -64,5 +64,10 @@ jobs:
           psql -h localhost -U postgres -d agent_tasks -v ON_ERROR_STOP=1 \
             -f db/schema.sql
 
+      - name: Lint und Formatierung (ruff)
+        run: |
+          uv run --extra dev ruff check .
+          uv run --extra dev ruff format --check .
+
       - name: Run tests
         run: uv run --extra dev python -m pytest -q

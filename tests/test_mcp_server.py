@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import get_args
 
 import psycopg
@@ -24,8 +24,12 @@ def tools(db, monkeypatch):
 
 
 def test_add_und_list(tools, db):
-    out = tools.add_task(description="Wetter morgen?", agent_type="research",
-                         deliver_via="email", deliver_to="florian")
+    out = tools.add_task(
+        description="Wetter morgen?",
+        agent_type="research",
+        deliver_via="email",
+        deliver_to="florian",
+    )
     assert "angelegt" in out
     assert "Wetter morgen?" in tools.list_tasks()
     # wirklich in der Datenbank gelandet, nicht nur im Rueckgabetext
@@ -65,8 +69,9 @@ def test_leere_queue(tools):
 
 
 def test_claim_liefert_aufgabe_und_setzt_running(tools, db):
-    tid = queue.add_task(db, source="telefon-ki", agent_type="research",
-                         description="Wie weit nach Ulm?")
+    tid = queue.add_task(
+        db, source="telefon-ki", agent_type="research", description="Wie weit nach Ulm?"
+    )
     out = tools.claim_task()
     assert str(tid) in out and "Wie weit nach Ulm?" in out
     assert queue.get_task(db, tid)["status"] == "running"
@@ -80,7 +85,7 @@ def test_complete_schreibt_ergebnis(tools, db):
     tid = queue.add_task(db, source="claude", agent_type="research", description="x")
     tools.claim_task()
     out = tools.complete_task(task_id=tid, result="93 km. Quelle: example.com")
-    assert "#%d" % tid in out
+    assert f"#{tid}" in out
     t = queue.get_task(db, tid)
     assert t["status"] == "done"
     assert t["result"] == "93 km. Quelle: example.com"
@@ -92,9 +97,13 @@ def test_complete_bei_unbekannter_id(tools):
 
 def test_complete_ohne_claim_prallt_ab(tools, db):
     """Eine ID aus list_tasks darf nicht reichen, um abzuhaken."""
-    tid = queue.add_task(db, source="worker", agent_type="research",
-                         description="Wochenrueckblick",
-                         scheduled_for=datetime.now(timezone.utc) + timedelta(days=5))
+    tid = queue.add_task(
+        db,
+        source="worker",
+        agent_type="research",
+        description="Wochenrueckblick",
+        scheduled_for=datetime.now(UTC) + timedelta(days=5),
+    )
     out = tools.complete_task(task_id=tid, result="schon mal erledigt")
     assert "nicht abgeschlossen" in out
     t = queue.get_task(db, tid)
@@ -102,8 +111,13 @@ def test_complete_ohne_claim_prallt_ab(tools, db):
 
 
 def test_list_zeigt_faelligkeit(tools, db):
-    queue.add_task(db, source="worker", agent_type="research", description="Montags",
-                   scheduled_for=datetime(2026, 8, 17, 5, 0, tzinfo=timezone.utc))
+    queue.add_task(
+        db,
+        source="worker",
+        agent_type="research",
+        description="Montags",
+        scheduled_for=datetime(2026, 8, 17, 5, 0, tzinfo=UTC),
+    )
     assert "faellig 2026-08-17 05:00" in tools.list_tasks()
 
 
@@ -111,17 +125,26 @@ def test_add_task_mit_termin(tools, db):
     # Termin dynamisch in der Zukunft: der alte Festwert 2026-08-17T05:00
     # wurde am 17.08. um 5 Uhr zur Zeitbombe — ab da war er faellig und
     # der Test kippte von allein.
-    morgen = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
-        hour=5, minute=0, second=0, microsecond=0)
-    tools.add_task(description="Wochenrueckblick", deliver_via="email",
-                   deliver_to="florian", scheduled_for=morgen.isoformat())
+    morgen = (datetime.now(UTC) + timedelta(days=1)).replace(
+        hour=5, minute=0, second=0, microsecond=0
+    )
+    tools.add_task(
+        description="Wochenrueckblick",
+        deliver_via="email",
+        deliver_to="florian",
+        scheduled_for=morgen.isoformat(),
+    )
     assert queue.claim_task(db) is None  # noch nicht faellig
     assert f"faellig {morgen:%Y-%m-%d %H:%M}" in tools.list_tasks()
 
 
 def test_add_task_mit_kaputtem_termin_legt_nichts_an(tools, db):
-    out = tools.add_task(description="egal", deliver_via="email", deliver_to="florian",
-                          scheduled_for="naechsten Montag")
+    out = tools.add_task(
+        description="egal",
+        deliver_via="email",
+        deliver_to="florian",
+        scheduled_for="naechsten Montag",
+    )
     assert "kein gueltiger" in out
     assert queue.list_tasks(db) == []
 
@@ -140,8 +163,13 @@ def test_add_task_lehnt_unbekannten_zustellweg_ab(tools, db):
 
 def test_claim_nennt_den_zustellweg(tools, db):
     """Sonst kann eine Wiederholung ihren Kanal nicht uebernehmen."""
-    queue.add_task(db, source="telefon-ki", agent_type="research",
-                   description="jeden Montag", deliver_via="callback")
+    queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="jeden Montag",
+        deliver_via="callback",
+    )
     assert '"deliver_via": "callback"' in tools.claim_task()
 
 
@@ -174,8 +202,13 @@ def test_callback_braucht_keinen_empfaenger(tools, db):
 
 
 def test_rolle_wird_gespeichert(tools, db):
-    tid = queue.add_task(db, source="claude", agent_type="research",
-                         description="Lavendel schneiden?", deliver_via="callback")
+    tid = queue.add_task(
+        db,
+        source="claude",
+        agent_type="research",
+        description="Lavendel schneiden?",
+        deliver_via="callback",
+    )
     tools.claim_task()
     tools.complete_task(task_id=tid, result="Nach der Bluete.", role_name="Gärtnerin")
     assert queue.get_task(db, tid)["role_name"] == "Gärtnerin"
@@ -183,8 +216,9 @@ def test_rolle_wird_gespeichert(tools, db):
 
 def test_unbekannte_rolle_aendert_nichts(tools, db):
     """Ein Tippfehler soll auffallen, nicht still auf die Standardstimme fallen."""
-    tid = queue.add_task(db, source="claude", agent_type="research",
-                         description="x", deliver_via="callback")
+    tid = queue.add_task(
+        db, source="claude", agent_type="research", description="x", deliver_via="callback"
+    )
     tools.claim_task()
     out = tools.complete_task(task_id=tid, result="y", role_name="Gaertnerin")
     assert "keine bekannte Figur" in out
@@ -195,8 +229,9 @@ def test_berlinerin_ist_keine_bekannte_figur_mehr(tools, db):
     """Ziffer 3 ist seit 2026-08-17 der Sprachkurs — Berlinerin ist raus,
     und Camille (die neue Figur des Sprachkurses) traegt keine
     Botenauftraege aus (Plan-2-Ruling)."""
-    tid = queue.add_task(db, source="claude", agent_type="research",
-                         description="x", deliver_via="callback")
+    tid = queue.add_task(
+        db, source="claude", agent_type="research", description="x", deliver_via="callback"
+    )
     tools.claim_task()
     out = tools.complete_task(task_id=tid, result="y", role_name="Berlinerin")
     assert "keine bekannte Figur" in out

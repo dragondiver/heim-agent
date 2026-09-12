@@ -118,8 +118,7 @@ ASR-Vorbehalt).
 ```python
 def test_konsument_hat_heim_agent_als_vorgabe(db):
     db.execute(
-        "INSERT INTO tasks (source, agent_type, description) "
-        "VALUES ('test', 'research', 'x')"
+        "INSERT INTO tasks (source, agent_type, description) VALUES ('test', 'research', 'x')"
     )
     db.commit()
     assert db.execute("SELECT konsument FROM tasks").fetchone()[0] == "heim-agent"
@@ -219,15 +218,18 @@ def test_kandidaten_sehen_keine_sprachkurs_aufgaben(db):
 ```python
 @dataclass(frozen=True)
 class RoutineProfil:
-    name: str          # fuer Logzeilen und FEHLER_MARKE-Suffix
+    name: str  # fuer Logzeilen und FEHLER_MARKE-Suffix
     url_env: str
     key_env: str
     konsument: str
 
-RECHERCHE = RoutineProfil("recherche", "CLAUDE_ROUTINE_FIRE_URL",
-                          "CLAUDE_ROUTINE_API_KEY", "heim-agent")
-SPRACHKURS = RoutineProfil("sprachkurs", "CLAUDE_SPRACHKURS_FIRE_URL",
-                           "CLAUDE_SPRACHKURS_API_KEY", "sprachkurs")
+
+RECHERCHE = RoutineProfil(
+    "recherche", "CLAUDE_ROUTINE_FIRE_URL", "CLAUDE_ROUTINE_API_KEY", "heim-agent"
+)
+SPRACHKURS = RoutineProfil(
+    "sprachkurs", "CLAUDE_SPRACHKURS_FIRE_URL", "CLAUDE_SPRACHKURS_API_KEY", "sprachkurs"
+)
 PROFILE = (RECHERCHE, SPRACHKURS)
 ```
 
@@ -251,7 +253,7 @@ def test_sprachkurs_profil_feuert_nur_fuer_sprachkurs_aufgaben(db, monkeypatch):
     db.execute("INSERT INTO tasks (source, agent_type, description) VALUES ('t','research','x')")
     db.commit()
     routine.maybe_fire(db, routine.SPRACHKURS)
-    assert geschossen == []          # nichts fuer den Sprachkurs
+    assert geschossen == []  # nichts fuer den Sprachkurs
     routine.maybe_fire(db, routine.RECHERCHE)
     assert geschossen == ["recherche"]
 ```

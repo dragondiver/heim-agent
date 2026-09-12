@@ -12,10 +12,12 @@ Konstruktionsprinzip: Kein Fehlerpfad endet still. Jeder Fehlschlag steht in
 der Datenbank UND wird benachrichtigt. Das Budget ist ein harter Deckel, kein
 Richtwert.
 """
+
 import logging
 import os
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import psycopg
 from dotenv import load_dotenv
@@ -111,7 +113,9 @@ def run_once(
 
     log.warning(
         "Springe ein: #%s lag laenger als %d Minuten — %s",
-        task["id"], FALLBACK_AFTER_MINUTES, task["description"][:80],
+        task["id"],
+        FALLBACK_AFTER_MINUTES,
+        task["description"][:80],
     )
     notify(
         f"Cowork hat Aufgabe #{task['id']} liegen lassen",
@@ -169,7 +173,10 @@ def main() -> None:
     log.info(
         "Worker startet: zustellen alle %ds. Bearbeitet wird in Cowork — "
         "einspringen nur, wenn etwas laenger als %d min liegt (dann %s, Budget %.2f$)",
-        POLL_SECONDS, FALLBACK_AFTER_MINUTES, model, budget,
+        POLL_SECONDS,
+        FALLBACK_AFTER_MINUTES,
+        model,
+        budget,
     )
     # Einmal beim Start, nicht bei jedem Durchlauf: ohne Routine laeuft der
     # Aufbau wie frueher weiter, nur eben auf einen Zeitplan in Cowork
@@ -180,7 +187,8 @@ def main() -> None:
             "Routine-Ausloesung aktiv fuer: %s — hoechstens ein Schuss je "
             "Aufgabe alle %d min, danach %d Anlaeufe",
             ", ".join(p.name for p in aktive_profile),
-            routine.SPERRE_MINUTEN, routine.MAX_SCHUESSE,
+            routine.SPERRE_MINUTEN,
+            routine.MAX_SCHUESSE,
         )
     else:
         log.warning(
@@ -189,11 +197,9 @@ def main() -> None:
             "CLAUDE_SPRACHKURS_API_KEY) — Cowork muss selbst nachschauen"
         )
     if antwort.konfiguriert():
-        log.info("Mail-Antworten werden abgeholt (Token %d Tage gueltig)",
-                 antwort.TOKEN_TAGE)
+        log.info("Mail-Antworten werden abgeholt (Token %d Tage gueltig)", antwort.TOKEN_TAGE)
     else:
-        log.info("Kein Postfach konfiguriert — auf Ergebnis-Mails kann nicht "
-                 "geantwortet werden")
+        log.info("Kein Postfach konfiguriert — auf Ergebnis-Mails kann nicht geantwortet werden")
 
     while True:
         try:
@@ -216,9 +222,7 @@ def main() -> None:
                     routine.maybe_fire(conn, profil)
                 # Und erst zuletzt einspringen, falls etwas liegengeblieben
                 # ist — der teure Weg kommt nach allen guenstigen.
-                while run_once(
-                    conn, client, model=model, budget_usd=budget, notify=notify.send
-                ):
+                while run_once(conn, client, model=model, budget_usd=budget, notify=notify.send):
                     _heartbeat(conn)
         except psycopg.Error as e:
             # Kein Alarm: Die Datenbank ist gleich wieder da, und der
