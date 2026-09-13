@@ -123,6 +123,36 @@ def _ring(task: dict[str, Any]) -> bool:
         return False
 
 
+def _kuvert(task: dict[str, Any]) -> bool:
+    """Elektra (rundfunk, das Sprachgeraet im Wohnzimmer): die Bridge nimmt
+    das Ergebnis an, zeigt ein Kuvert auf dem Display, ein Tipp liest vor.
+    Angenommen (2xx) heisst zugestellt — anders als beim Telefon klingelt
+    hier nichts ins Leere (13.09.2026, rundfunk#9)."""
+    url = os.environ["ELEKTRA_URL"]
+    daten = json.dumps(
+        {
+            "task_id": task["id"],
+            "agent_type": task["agent_type"],
+            "description": task["description"],
+            "result": task["result"],
+            "role_name": task["role_name"] or "",
+            "art": "rueckruf",
+        },
+        ensure_ascii=False,
+    ).encode()
+    kopf = {"Content-Type": "application/json", "User-Agent": notify.USER_AGENT}
+    token = os.environ.get("ELEKTRA_TOKEN")
+    if token:
+        kopf["X-Agent-Token"] = token
+    req = urllib.request.Request(url, data=daten, headers=kopf, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as antwort:
+            return 200 <= antwort.status < 300
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log.warning("Kuvert an Elektra für #%s fehlgeschlagen: %s", task["id"], e)
+        return False
+
+
 def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> bool:
     """Die Ergebnis-Mail — mit Token im Betreff, damit man antworten kann.
 
@@ -216,6 +246,15 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
             )
             return False
         geschafft = False
+    elif weg == "elektra" and not os.environ.get("ELEKTRA_URL"):
+        geschafft = _mail(
+            conn,
+            task,
+            "Hinweis: Gewuenscht war die Zustellung an Elektra. "
+            "ELEKTRA_URL ist nicht gesetzt, deshalb kommt das Ergebnis per Mail.",
+        )
+    elif weg == "elektra":
+        geschafft = _kuvert(task)
     elif weg == "email":
         geschafft = _mail(conn, task)
     else:
@@ -233,10 +272,11 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
     if versuche >= _grenze(weg) and weg != "email":
         # Letzte Rettung: Wenn der Rückruf nicht klappt, ist eine Mail besser
         # als ein Ergebnis, das niemand je sieht.
+        ziel = "Elektra" if weg == "elektra" else "das Telefon"
         if _mail(
             conn,
             task,
-            f"Hinweis: Der Rueckruf aufs Telefon ist {versuche}-mal "
+            f"Hinweis: Die Zustellung an {ziel} ist {versuche}-mal "
             "gescheitert, deshalb kommt das Ergebnis per Mail.",
         ):
             _mark_delivered(conn, task["id"])

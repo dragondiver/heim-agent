@@ -364,3 +364,63 @@ def test_stummer_rueckruf_faellt_nach_fuenf_versuchen_auf_mail(db, monkeypatch, 
 
     assert queue.get_task(db, task_id)["delivered_at"] is not None
     assert mails, "nach fuenf stummen Rueckrufen muss die Mail kommen"
+
+
+def _fake_post(monkeypatch, gesendet, status=200):
+    class FakeAntwort:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    FakeAntwort.status = status
+
+    def fake_urlopen(req, timeout=None):
+        gesendet["url"] = req.full_url
+        gesendet["body"] = json.loads(req.data)
+        gesendet["token"] = req.get_header("X-agent-token")
+        return FakeAntwort()
+
+    monkeypatch.setattr(deliver.urllib.request, "urlopen", fake_urlopen)
+
+
+def test_elektra_bekommt_das_ergebnis_als_kuvert(db, monkeypatch, mails):
+    """13.09.2026: Florian delegierte an Elektra, das Telefon klingelte fuenfmal
+    (niemand da), Florian stand am Geraet. Elektra ist ein eigener Weg: die
+    Bridge nimmt die Nachricht an, zeigt ein Kuvert, ein Tipp liest vor —
+    angenommen heisst zugestellt, kein Klingel-Backoff."""
+    gesendet = {}
+    _fake_post(monkeypatch, gesendet)
+    monkeypatch.setenv("ELEKTRA_URL", "http://raspi-agent.local:8003/rundfunk/nachricht")
+    monkeypatch.setenv("ELEKTRA_TOKEN", "geheim")
+    task_id = _fertig(db, deliver_via="elektra")
+    assert deliver.deliver_pending(db) == 1
+    assert gesendet["url"].endswith("/rundfunk/nachricht")
+    assert gesendet["body"]["task_id"] == task_id
+    assert gesendet["body"]["art"] == "rueckruf"
+    assert "Zwei Stunden" in gesendet["body"]["result"]
+    assert gesendet["token"] == "geheim"
+    assert queue.get_task(db, task_id)["delivered_at"] is not None
+    assert mails == []
+
+
+def test_ohne_elektra_url_sofort_per_mail(db, monkeypatch, mails):
+    monkeypatch.delenv("ELEKTRA_URL", raising=False)
+    task_id = _fertig(db, deliver_via="elektra")
+    assert deliver.deliver_pending(db) == 1
+    assert "Elektra" in mails[0][1]
+    assert queue.get_task(db, task_id)["delivered_at"] is not None
+
+
+def test_elektra_nicht_erreichbar_nach_drei_versuchen_per_mail(db, monkeypatch, mails):
+    def kaputt(req, timeout=None):
+        raise urllib.error.URLError("Bridge aus")
+
+    monkeypatch.setenv("ELEKTRA_URL", "http://raspi-agent.local:8003/rundfunk/nachricht")
+    monkeypatch.setattr(deliver.urllib.request, "urlopen", kaputt)
+    task_id = _fertig(db, deliver_via="elektra")
+    for _ in range(deliver.MAX_ATTEMPTS):
+        deliver.deliver_pending(db)
+    assert len(mails) == 1 and "Elektra" in mails[0][1]
+    assert queue.get_task(db, task_id)["delivered_at"] is not None
