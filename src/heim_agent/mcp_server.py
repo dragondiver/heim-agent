@@ -294,10 +294,12 @@ def main() -> None:
         allowed_origins=[f"https://{public_host}"] if public_host else [],
     )
 
+    # Kein Stueck des Secrets ins Log — der geheime Pfad ist die einzige
+    # Zugangskontrolle, und Logs wandern leichter als gedacht (sprachkurs#24).
     log.info(
-        "home-mcp lauscht auf 127.0.0.1:%s/%s…/mcp (oeffentlich: %s)",
+        "home-mcp lauscht auf 127.0.0.1:%s/<secret, %d Zeichen>/mcp (oeffentlich: %s)",
         port,
-        secret[:4],
+        len(secret),
         public_host or "nur lokal",
     )
     mcp.run(
