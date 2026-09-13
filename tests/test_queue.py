@@ -82,12 +82,13 @@ def test_konsument_hat_heim_agent_als_vorgabe(db):
 
 
 def _sprachkurs_task(db):
-    db.execute(
+    row = db.execute(
         "INSERT INTO tasks (source, agent_type, description, konsument) "
         "VALUES ('telefon-ki', 'sprachkurs_auswertung', 'Sitzung auswerten', "
-        "'sprachkurs')"
-    )
+        "'sprachkurs') RETURNING id"
+    ).fetchone()
     db.commit()
+    return row[0]
 
 
 def test_claim_task_laesst_sprachkurs_aufgaben_liegen(db):
@@ -109,3 +110,33 @@ def test_claim_task_laesst_abgestuerzte_sprachkurs_aufgabe_liegen(db):
     db.commit()
     assert queue.claim_task(db) is None
     assert db.execute("SELECT status FROM tasks").fetchone()[0] == "running"
+
+
+def test_get_task_sieht_keine_sprachkurs_aufgabe(db):
+    """Ohne den konsument-Filter koennte eine heim-agent-Sitzung
+    Sprachkurs-Auswertungsinhalte lesen — Karins Fehlerprotokolle sind
+    nicht fuer die Recherche-Routine bestimmt."""
+    sprachkurs_id = _sprachkurs_task(db)
+    assert queue.get_task(db, sprachkurs_id) is None
+
+
+def test_complete_task_schliesst_keine_sprachkurs_aufgabe_ab(db):
+    """Sonst koennte eine heim-agent-Sitzung eine laufende
+    Sprachkurs-Auswertung mit eigenem Ergebnis ueberschreiben."""
+    sprachkurs_id = _sprachkurs_task(db)
+    db.execute("UPDATE tasks SET status = 'running' WHERE id = %s", (sprachkurs_id,))
+    db.commit()
+    assert queue.complete_task(db, sprachkurs_id, "ueberschrieben") is False
+    assert (
+        db.execute("SELECT status FROM tasks WHERE id = %s", (sprachkurs_id,)).fetchone()[0]
+        == "running"
+    )
+
+
+def test_cancel_task_storniert_keine_sprachkurs_aufgabe(db):
+    sprachkurs_id = _sprachkurs_task(db)
+    assert queue.cancel_task(db, sprachkurs_id) is False
+    assert (
+        db.execute("SELECT status FROM tasks WHERE id = %s", (sprachkurs_id,)).fetchone()[0]
+        == "queued"
+    )
