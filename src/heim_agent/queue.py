@@ -116,10 +116,15 @@ def complete_task(
     return cur.rowcount == 1
 
 
-def fail_task(conn: psycopg.Connection, task_id: int, error: str) -> None:
+def fail_task(
+    conn: psycopg.Connection, task_id: int, error: str, *, konsument: str = "heim-agent"
+) -> None:
+    """konsument-gefiltert wie get_task/complete_task/cancel_task — sonst koennte
+    ein heim-agent-Aufrufer eine Sprachkurs-Aufgabe als fehlgeschlagen markieren."""
     conn.execute(
-        "UPDATE tasks SET status='failed', error=%s, finished_at=now() WHERE id=%s",
-        (error, task_id),
+        "UPDATE tasks SET status='failed', error=%s, finished_at=now() "
+        "WHERE id=%s AND konsument=%s",
+        (error, task_id, konsument),
     )
     conn.commit()
 
