@@ -140,3 +140,16 @@ def test_cancel_task_storniert_keine_sprachkurs_aufgabe(db):
         db.execute("SELECT status FROM tasks WHERE id = %s", (sprachkurs_id,)).fetchone()[0]
         == "queued"
     )
+
+
+def test_fail_task_markiert_keine_sprachkurs_aufgabe_fehlgeschlagen(db):
+    """Wie complete_task/cancel_task: ohne konsument-Filter koennte eine
+    heim-agent-Sitzung eine laufende Sprachkurs-Auswertung fehlschlagen lassen."""
+    sprachkurs_id = _sprachkurs_task(db)
+    db.execute("UPDATE tasks SET status = 'running' WHERE id = %s", (sprachkurs_id,))
+    db.commit()
+    queue.fail_task(db, sprachkurs_id, "ueberschrieben")
+    assert (
+        db.execute("SELECT status FROM tasks WHERE id = %s", (sprachkurs_id,)).fetchone()[0]
+        == "running"
+    )
