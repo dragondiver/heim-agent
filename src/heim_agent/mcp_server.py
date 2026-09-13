@@ -24,12 +24,12 @@ mcp = MCPServer("agent-tasks")
 # Ohne Zustellweg landet ein Ergebnis nur in der Datenbank. Deshalb ist das
 # Feld beim Anlegen Pflicht — und wer die Wahl nicht kennt, soll fragen
 # statt zu raten.
-ZUSTELLWEGE = {"email", "callback"}
+ZUSTELLWEGE = {"email", "callback", "elektra"}
 
 # Als Literal in der Signatur wird daraus ein enum im JSON-Schema. Der
 # Aufrufer sieht die zulaessigen Werte damit strukturell und nicht nur als
 # Fliesstext in der Beschreibung — Konvention wird zu Validierung.
-Zustellweg = Literal["email", "callback"]
+Zustellweg = Literal["email", "callback", "elektra"]
 Aufgabenart = Literal["research", "reminder", "booking", "other"]
 
 # Wer im Haus Post bekommen kann. Die Adressen stehen in der .env
@@ -84,8 +84,9 @@ def add_task(
     unbeaufsichtigt recherchiert und beantwortet (Fahrzeiten, Preise,
     Oeffnungszeiten, wiederkehrende Zusammenfassungen).
 
-    deliver_via: WOHIN das Ergebnis geht, "email" oder "callback" (Telefon
-    klingelt und liest vor). Pflichtangabe. FRAG NACH, wenn es nicht aus dem
+    deliver_via: WOHIN das Ergebnis geht: "email", "callback" (Telefon
+    klingelt und liest vor) oder "elektra" (Kuvert auf dem Sprachgeraet im
+    Wohnzimmer, ein Tipp liest vor). Pflichtangabe. FRAG NACH, wenn es nicht aus dem
     Gespraech hervorgeht — rate nicht. Die Aufgabe wird spaeter und
     unbeaufsichtigt bearbeitet; wer dann nicht weiss, wohin die Antwort soll,
     legt sie in der Datenbank ab, wo sie niemand liest.
