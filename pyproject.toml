@@ -22,6 +22,7 @@ packages = ["src/heim_agent"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+extend-exclude = ["*.md"]  # ruff 0.16 formatiert sonst Codeblöcke in Markdown
 
 [tool.ruff.lint]
 # E/F: Fehler und Pyflakes · I: Import-Reihenfolge · UP: moderne Syntax · B: typische Fallen
