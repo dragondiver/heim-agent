@@ -33,6 +33,12 @@ MAX_ATTEMPTS = 3
 # (Festlegung 13.09.2026, #42) — danach kommt das Ergebnis per Mail. Früher
 # waren es fünf über eine Viertelstunde; das klingelte öfter, als es nützte.
 CALLBACK_ATTEMPTS = 3
+
+# Ab so vielen Zeichen ist ein Ergebnis fuers Vorlesen zu lang: Elektra fragt
+# dann "ganz oder kurz", und der volle Text geht zusaetzlich per Mail
+# (Florian, 13.09.2026: 3700 Zeichen am Stueck waren zu viel). Gleicher Wert
+# wie LANG_ZEICHEN in rundfunk.
+LANG_ZEICHEN = 600
 CALLBACK_WAIT_MINUTES = [0, 2, 5]
 
 
@@ -255,6 +261,16 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
         )
     elif weg == "elektra":
         geschafft = _kuvert(task)
+        if geschafft and len(task["result"] or "") >= LANG_ZEICHEN:
+            # Zu lang zum Vorlesen: der volle Text kommt per Mail hinterher.
+            # Scheitert die Mail, bleibt das Kuvert trotzdem zugestellt.
+            if _mail(
+                conn,
+                task,
+                "Hinweis: Das Ergebnis ist zu lang zum Vorlesen; Elektra fasst zusammen. "
+                "Hier der vollstaendige Text.",
+            ):
+                log.info("#%s: langes Ergebnis zusaetzlich per Mail", task["id"])
     elif weg == "email":
         geschafft = _mail(conn, task)
     else:

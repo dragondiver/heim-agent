@@ -426,3 +426,28 @@ def test_elektra_nicht_erreichbar_nach_drei_versuchen_per_mail(db, monkeypatch, 
         deliver.deliver_pending(db)
     assert len(mails) == 1 and "Elektra" in mails[0][1]
     assert queue.get_task(db, task_id)["delivered_at"] is not None
+
+
+def test_lange_antwort_an_elektra_kommt_zusaetzlich_per_mail(db, monkeypatch, mails):
+    """Florian, 13.09.2026: 3700 Zeichen am Geraet — Elektra fragt jetzt „ganz
+    oder kurz", und der volle Text geht automatisch per Mail."""
+    gesendet = {}
+    _fake_post(monkeypatch, gesendet)
+    monkeypatch.setenv("ELEKTRA_URL", "http://raspi-agent.local:8003/rundfunk/nachricht")
+    task_id = queue.add_task(
+        db, source="telefon-ki", agent_type="research", description="Trump?", deliver_via="elektra"
+    )
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Lang. " * (deliver.LANG_ZEICHEN // 6 + 1))
+    assert deliver.deliver_pending(db) == 1
+    assert gesendet["body"]["task_id"] == task_id  # Kuvert wie immer
+    assert len(mails) == 1 and "Lang. " in mails[0][1] and "Elektra" in mails[0][1]
+
+
+def test_kurze_antwort_an_elektra_ohne_mail(db, monkeypatch, mails):
+    gesendet = {}
+    _fake_post(monkeypatch, gesendet)
+    monkeypatch.setenv("ELEKTRA_URL", "http://raspi-agent.local:8003/rundfunk/nachricht")
+    _fertig(db, deliver_via="elektra")
+    assert deliver.deliver_pending(db) == 1
+    assert mails == []
