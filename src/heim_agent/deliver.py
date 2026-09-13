@@ -27,13 +27,13 @@ log = logging.getLogger("deliver")
 # der ewig weiterprobiert, füllt nur das Log.
 MAX_ATTEMPTS = 3
 
-# Ein Rückruf bekommt mehr Geduld als eine Mail, und zwar aus einem Grund:
-# "besetzt" heißt hier, dass Florian gerade telefoniert. Das dauert Minuten,
-# nicht Sekunden. Mit den Wartezeiten unten erstreckt sich der Versuch über
-# eine gute Viertelstunde — lang genug für ein normales Gespräch, danach
-# kommt das Ergebnis per Mail.
-CALLBACK_ATTEMPTS = 5
-CALLBACK_WAIT_MINUTES = [0, 1, 2, 4, 8]
+# Ein Rückruf bekommt Abstand zwischen den Versuchen, und zwar aus einem
+# Grund: "besetzt" heißt hier, dass Florian gerade telefoniert. Das dauert
+# Minuten, nicht Sekunden. Drei Versuche über rund sieben Minuten reichen
+# (Festlegung 13.09.2026, #42) — danach kommt das Ergebnis per Mail. Früher
+# waren es fünf über eine Viertelstunde; das klingelte öfter, als es nützte.
+CALLBACK_ATTEMPTS = 3
+CALLBACK_WAIT_MINUTES = [0, 2, 5]
 
 
 def _grenze(weg: str) -> int:
@@ -222,7 +222,7 @@ def deliver_one(conn: psycopg.Connection, task: dict[str, Any]) -> bool:
             # vorgelesen wurde — nur dort ist das ueberhaupt sichtbar.
             versuche = _count_attempt(conn, task["id"])
             if versuche >= _grenze(weg):
-                # Fuenfmal geklingelt, nie vorgelesen. Der Weg ueber das
+                # Dreimal geklingelt, nie vorgelesen. Der Weg ueber das
                 # Telefon fuehrt offenbar nicht zum Ziel — dann lieber eine
                 # Mail als ein Ergebnis, das niemand je sieht.
                 if _mail(

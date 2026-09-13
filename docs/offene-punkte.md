@@ -55,7 +55,7 @@ Drei Aenderungen:
 1. **Der Zusteller hakt nicht mehr beim Klingeln ab.** 202 zaehlt einen
    Versuch; `delivered_at` setzt telefon-ki, wenn nach der Begruessung
    mindestens 200 Zeichen gesprochen wurden. Nur dort ist sichtbar, ob der
-   Text herauskam. Nach fuenf stummen Anrufen kommt die Mail.
+   Text herauskam. Nach drei stummen Anrufen kommt die Mail (bis 13.09. fuenf).
 2. **Schweigt der Anrufer, wird trotzdem vorgelesen.** Nach zehn Sekunden
    ohne erkennbare Antwort stupst das Telefon das Modell an, zweimal. Die
    Rueckfrage ist eine Hoeflichkeit, das Ergebnis ist der Zweck.

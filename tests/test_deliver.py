@@ -155,8 +155,9 @@ def test_rueckruf_wartet_zwischen_versuchen(db, monkeypatch, mails):
     assert queue.get_task(db, task_id)["delivery_attempts"] == 2
 
 
-def test_rueckruf_haelt_eine_viertelstunde_durch(db, monkeypatch, mails):
-    """Ein normales Telefonat soll den Rückruf nicht auf Mail werfen."""
+def test_rueckruf_klingelt_dreimal_ueber_einige_minuten(db, monkeypatch, mails):
+    """Drei Versuche mit Abstand, dann Mail — ein kurzes Telefonat soll den
+    Rückruf nicht sofort auf Mail werfen, aber ewig warten soll er auch nicht."""
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
     monkeypatch.setattr(
         deliver.urllib.request,
@@ -173,7 +174,8 @@ def test_rueckruf_haelt_eine_viertelstunde_durch(db, monkeypatch, mails):
     assert t["delivery_attempts"] == deliver.CALLBACK_ATTEMPTS
     assert t["delivered_at"] is not None  # zuletzt doch angekommen …
     assert len(mails) == 1 and "gescheitert" in mails[0][1]  # … per Mail
-    assert sum(deliver.CALLBACK_WAIT_MINUTES) >= 15
+    assert deliver.CALLBACK_ATTEMPTS == 3
+    assert deliver.CALLBACK_WAIT_MINUTES == [0, 2, 5]
 
 
 def test_mail_bleibt_bei_drei_versuchen(db, mails):
