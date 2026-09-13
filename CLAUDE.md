@@ -19,6 +19,7 @@ positiv gefiltert an jeder Selektionsstelle — keine Blockliste:
 |---|---|
 | `routine.kandidaten()` | `konsument = 'heim-agent'` |
 | `queue.claim_task()` | `konsument = 'heim-agent'` |
+| `queue.get_task()` / `complete_task()` / `cancel_task()` | `konsument = 'heim-agent'` (Default-Parameter) |
 | Worker | `konsument = 'heim-agent'` |
 | Sprachkurs-MCP (anderes Repo) | `konsument = 'sprachkurs'` |
 | `deliver.py` | **kein Filter** — stellt weiterhin alles zu |

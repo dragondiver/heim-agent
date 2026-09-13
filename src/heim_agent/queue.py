@@ -90,18 +90,27 @@ def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[st
 
 
 def complete_task(
-    conn: psycopg.Connection, task_id: int, result: str, role_name: str | None = None
+    conn: psycopg.Connection,
+    task_id: int,
+    result: str,
+    role_name: str | None = None,
+    *,
+    konsument: str = "heim-agent",
 ) -> bool:
     """Nur eine uebernommene Aufgabe darf abgeschlossen werden.
 
     Ohne die Status-Bedingung liesse sich jede Aufgabe abhaken — auch eine,
     die noch gar nicht faellig ist. Eine terminierte Wiederholung waere damit
     still verloren: als 'done' markiert, ohne je gelaufen zu sein.
+
+    Der konsument-Filter verhindert, dass ein heim-agent-Aufrufer eine
+    Sprachkurs-Aufgabe abschliessen kann (oder umgekehrt) — dieselbe Trennung
+    wie bei claim_task/list_tasks, siehe CLAUDE.md.
     """
     cur = conn.execute(
         "UPDATE tasks SET status='done', result=%s, role_name=%s, finished_at=now() "
-        "WHERE id=%s AND status='running'",
-        (result, role_name or None, task_id),
+        "WHERE id=%s AND status='running' AND konsument=%s",
+        (result, role_name or None, task_id, konsument),
     )
     conn.commit()
     return cur.rowcount == 1
@@ -135,15 +144,22 @@ def list_tasks(
     return rows
 
 
-def get_task(conn: psycopg.Connection, task_id: int) -> dict[str, Any] | None:
+def get_task(
+    conn: psycopg.Connection, task_id: int, *, konsument: str = "heim-agent"
+) -> dict[str, Any] | None:
+    """konsument-gefiltert wie claim_task/list_tasks — sonst kann eine
+    heim-agent-Sitzung Sprachkurs-Auswertungsinhalte lesen (oder umgekehrt)."""
     with conn.cursor(row_factory=dict_row) as cur:
-        return cur.execute("SELECT * FROM tasks WHERE id=%s", (task_id,)).fetchone()
+        return cur.execute(
+            "SELECT * FROM tasks WHERE id=%s AND konsument=%s", (task_id, konsument)
+        ).fetchone()
 
 
-def cancel_task(conn: psycopg.Connection, task_id: int) -> bool:
+def cancel_task(conn: psycopg.Connection, task_id: int, *, konsument: str = "heim-agent") -> bool:
     cur = conn.execute(
-        "UPDATE tasks SET status='cancelled', finished_at=now() WHERE id=%s AND status='queued'",
-        (task_id,),
+        "UPDATE tasks SET status='cancelled', finished_at=now() "
+        "WHERE id=%s AND status='queued' AND konsument=%s",
+        (task_id, konsument),
     )
     conn.commit()
     return cur.rowcount == 1
