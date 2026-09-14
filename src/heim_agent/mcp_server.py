@@ -72,6 +72,30 @@ def _connect() -> psycopg.Connection:
     return psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
 
 
+class SecretPfadFilter(logging.Filter):
+    """Ersetzt den geheimen Pfad im uvicorn-Access-Log durch '<secret>'.
+
+    Das Startlog nennt das Secret schon lange nicht mehr (#40), aber
+    uvicorn protokolliert bei jedem Request die volle URL — und das
+    Journal auf raspi-agent ist persistent. Ohne diesen Filter steht das
+    Secret bei jedem Aufruf erneut auf der SD-Karte (#44).
+    """
+
+    def __init__(self, secret: str) -> None:
+        super().__init__()
+        self._secret = secret
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.args:
+            record.args = tuple(
+                a.replace(self._secret, "<secret>") if isinstance(a, str) else a
+                for a in record.args
+            )
+        if isinstance(record.msg, str):
+            record.msg = record.msg.replace(self._secret, "<secret>")
+        return True
+
+
 @mcp.tool()
 def add_task(
     description: str,
@@ -303,6 +327,10 @@ def main() -> None:
         len(secret),
         public_host or "nur lokal",
     )
+    # uvicorn protokolliert bei jedem Request die volle URL, Secret
+    # eingeschlossen (#44) — access_log=False laesst sich ueber mcp.run()
+    # nicht durchreichen, also maskiert ein Filter auf dem Access-Logger.
+    logging.getLogger("uvicorn.access").addFilter(SecretPfadFilter(secret))
     mcp.run(
         transport="streamable-http",
         host="127.0.0.1",
