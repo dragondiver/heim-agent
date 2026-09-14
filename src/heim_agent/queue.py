@@ -29,12 +29,13 @@ def add_task(
     deliver_to: str | None = None,
     payload: dict[str, Any] | None = None,
     scheduled_for: datetime | None = None,
+    konsument: str = "heim-agent",
 ) -> int:
     row = conn.execute(
         """
         INSERT INTO tasks (source, agent_type, description, deliver_via,
-                           deliver_to, payload_json, scheduled_for)
-        VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
+                           deliver_to, payload_json, scheduled_for, konsument)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
         """,
         (
             source,
@@ -44,6 +45,7 @@ def add_task(
             deliver_to,
             json.dumps(payload) if payload is not None else None,
             scheduled_for,
+            konsument,
         ),
     ).fetchone()
     conn.commit()

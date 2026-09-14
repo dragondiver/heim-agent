@@ -233,9 +233,14 @@ def test_antwort_auf_sprachkurs_aufgabe_erzeugt_keine_folgeaufgabe(db, imap_env,
         description="Sitzung auswerten",
         deliver_via="email",
         deliver_to="karin",
+        konsument="sprachkurs",
     )
-    queue.claim_task(db)
-    queue.complete_task(db, task_id, "Bonjour Karin!")
+    # sprachkurs-mcp hat eigene claim_task/complete_task-Aequivalente
+    # (anderes Repo, eigener konsument-Filter) — hier direkt per SQL erledigt,
+    # damit der Test nicht an heim-agent-eigene Queue-Funktionen gebunden ist,
+    # die konsument='heim-agent' voraussetzen.
+    db.execute("UPDATE tasks SET status='done', result=%s WHERE id=%s", ("Bonjour Karin!", task_id))
+    db.commit()
     token = antwort.token_erzeugen(db, task_id)
 
     post = FakePostfach(
@@ -248,8 +253,37 @@ def test_antwort_auf_sprachkurs_aufgabe_erzeugt_keine_folgeaufgabe(db, imap_env,
     assert len(mails) == 1
     assert "Karin" in mails[0][0]
     assert "Danke, das war toll heute!" in mails[0][1]
-    t = queue.get_task(db, task_id)
+    t = queue.get_task(db, task_id, konsument="sprachkurs")
     assert t["reply_token_used_at"] is not None
+
+
+def test_antwort_auf_fremden_konsument_entscheidet_ueber_konsument_nicht_agent_type(
+    db, imap_env, mails
+):
+    """#39: Sollte agent_type im sprachkurs-Repo je von 'sprachkurs_auswertung'
+    abweichen, darf trotzdem keine heim-agent-Folgeaufgabe aus fremden Inhalten
+    entstehen — massgeblich ist die konsument-Spalte."""
+    task_id = queue.add_task(
+        db,
+        source="claude",
+        agent_type="irgendwas_anderes",
+        description="Sitzung auswerten",
+        deliver_via="email",
+        deliver_to="karin",
+        konsument="sprachkurs",
+    )
+    db.execute("UPDATE tasks SET status='done', result=%s WHERE id=%s", ("Bonjour!", task_id))
+    db.commit()
+    token = antwort.token_erzeugen(db, task_id)
+
+    post = FakePostfach(
+        [("1", f"Re: [#{task_id}-{token}]", "karin@example.de", "Danke, das war toll heute!")]
+    )
+
+    assert antwort.hole_antworten(db, postfach=post) == 0
+    anzahl = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
+    assert anzahl == 1  # keine Folgeaufgabe, obwohl agent_type nicht erkannt wird
+    assert len(mails) == 1
 
 
 def test_ohne_konfiguration_kein_verbindungsversuch(db, monkeypatch, mails):

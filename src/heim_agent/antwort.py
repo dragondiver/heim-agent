@@ -137,6 +137,7 @@ def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) 
         description=f"{original['description']}\n\nErgaenzung vom {heute}: {text}",
         deliver_via=original["deliver_via"],
         deliver_to=original["deliver_to"],
+        konsument=original["konsument"],
     )
     conn.execute("UPDATE tasks SET parent_task_id = %s WHERE id = %s", (original["id"], neu))
     conn.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (original["id"],))
@@ -303,7 +304,12 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
         # (altes Format, Weiterleitung, Zitat), darf er nicht ungelesen
         # versanden: Florian bekommt ihn direkt, statt dass eine
         # Recherche-Folgeaufgabe aus Karins Antwort entsteht.
-        if original["agent_type"] == "sprachkurs_auswertung":
+        #
+        # Entscheidend ist die konsument-Spalte, nicht agent_type — die
+        # Trennung der beiden Queues (heim-agent/sprachkurs) laeuft ueberall
+        # sonst darueber, siehe CLAUDE.md. agent_type ist nur ein Textfeld
+        # ohne Garantie und koennte im sprachkurs-Repo jederzeit driften.
+        if original["konsument"] != "heim-agent":
             melde(
                 f"Antwort von Karin auf Camilles Brief (#{task_id})",
                 f"Karin hat auf die Sprachkurs-Auswertung #{task_id} geantwortet:\n\n{text}",
