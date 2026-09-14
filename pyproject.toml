@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["ruff>=0.16", "pytest>=9.1.1"]
+dev = ["ruff>=0.16.7", "pytest>=9.1.1"]
 
 [build-system]
 requires = ["hatchling"]
