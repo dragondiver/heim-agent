@@ -111,17 +111,6 @@ def text_herausschaelen(roh: str) -> str:
     return "\n".join(zeilen).strip()[:MAX_TEXT]
 
 
-def _token_verbrauchen(conn: psycopg.Connection, task_id: int) -> None:
-    """Token verbrauchen, ohne eine Folgeaufgabe anzulegen.
-
-    Fuer den Sprachkurs-Zweig: der Token bleibt gueltig fuer genau eine
-    Verarbeitung, auch wenn daraus keine Folgeaufgabe entsteht — sonst
-    koennte dieselbe Antwort mehrfach als Notify bei Florian aufschlagen.
-    """
-    conn.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (task_id,))
-    conn.commit()
-
-
 def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) -> int:
     """Dieselbe Sache, ergaenzt — kein neues Thema.
 
@@ -139,10 +128,40 @@ def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) 
         deliver_to=original["deliver_to"],
         konsument=original["konsument"],
     )
-    conn.execute("UPDATE tasks SET parent_task_id = %s WHERE id = %s", (original["id"], neu))
-    conn.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (original["id"],))
-    conn.commit()
+    _verketten(conn, original["id"], neu)
     return neu
+
+
+def sprachkurs_folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) -> int:
+    """Karins Antwort auf Camilles Brief: dieselbe Sitzung noch einmal ansehen.
+
+    Das Format ist die Schnittstelle zum sprachkurs-Worker (#52,
+    dragondiver/sprachkurs#34): der Worker erkennt den Fall am gesetzten
+    payload-Feld ``karin_antwort``, ``session_id`` kommt unveraendert aus der
+    urspruenglichen Auswertungsaufgabe. Alles andere (konsument, agent_type,
+    Zustellweg) bleibt wie im Original — auch hier kein neues Thema.
+    """
+    heute = datetime.now(UTC).strftime("%d.%m.")
+    session_id = (original.get("payload_json") or {}).get("session_id")
+    neu = queue.add_task(
+        conn,
+        source="mail",
+        agent_type=original["agent_type"],
+        description=f"{original['description']}\n\nAntwort von Karin vom {heute}: {text}",
+        deliver_via=original["deliver_via"],
+        deliver_to=original["deliver_to"],
+        payload={"session_id": session_id, "karin_antwort": text},
+        konsument=original["konsument"],
+    )
+    _verketten(conn, original["id"], neu)
+    return neu
+
+
+def _verketten(conn: psycopg.Connection, original_id: int, neu: int) -> None:
+    """Folgeaufgabe ans Original haengen und den Token verbrauchen."""
+    conn.execute("UPDATE tasks SET parent_task_id = %s WHERE id = %s", (original_id, neu))
+    conn.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (original_id,))
+    conn.commit()
 
 
 class Postfach:
@@ -298,27 +317,26 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
             )
             continue
 
-        # §4.9: Nichts hinter diesem Kanal kann eine Antwort von Karin ehren
-        # (der Reply-Flow ist fuer sie geschlossen, deliver._mail schickt
-        # gar keinen Token mehr im Betreff) — trifft trotzdem einer ein
-        # (altes Format, Weiterleitung, Zitat), darf er nicht ungelesen
-        # versanden: Florian bekommt ihn direkt, statt dass eine
-        # Recherche-Folgeaufgabe aus Karins Antwort entsteht.
+        # Eine Antwort von Karin auf Camilles Brief wird seit #52 zu einer
+        # Folgeaufgabe fuer den sprachkurs-Worker (§4.9 galt bis dahin: der
+        # Reply-Flow war fuer sie geschlossen). Nie zu einer Recherche —
+        # Karins Text darf keinen heim-agent-Auftrag ausloesen. Florian
+        # erfaehrt weiterhin davon, abschaltbar ueber ANTWORT_MELDUNG_SPRACHKURS.
         #
         # Entscheidend ist die konsument-Spalte, nicht agent_type — die
         # Trennung der beiden Queues (heim-agent/sprachkurs) laeuft ueberall
         # sonst darueber, siehe CLAUDE.md. agent_type ist nur ein Textfeld
         # ohne Garantie und koennte im sprachkurs-Repo jederzeit driften.
         if original["konsument"] != "heim-agent":
-            melde(
-                f"Antwort von Karin auf Camilles Brief (#{task_id})",
-                f"Karin hat auf die Sprachkurs-Auswertung #{task_id} geantwortet:\n\n{text}",
-            )
-            _token_verbrauchen(conn, task_id)
-            log.info(
-                "Antwort auf Sprachkurs-Aufgabe #%s an Florian gemeldet, keine Folgeaufgabe",
-                task_id,
-            )
+            neu = sprachkurs_folgeaufgabe(conn, original, text)
+            angelegt += 1
+            if os.environ.get("ANTWORT_MELDUNG_SPRACHKURS", "1") != "0":
+                melde(
+                    f"Antwort von Karin auf Camilles Brief (#{task_id})",
+                    f"Karin hat auf die Sprachkurs-Auswertung #{task_id} geantwortet, "
+                    f"Folgeaufgabe #{neu} ist angelegt:\n\n{text}",
+                )
+            log.info("Antwort auf Sprachkurs-Aufgabe #%s -> Folgeaufgabe #%s", task_id, neu)
             continue
 
         neu = folgeaufgabe(conn, original, text)

@@ -1,4 +1,5 @@
 import pytest
+from psycopg.rows import dict_row
 
 from heim_agent import antwort, queue
 
@@ -223,16 +224,16 @@ def test_leere_antwort_legt_nichts_an_und_meldet_sich(db, imap_env, mails):
     assert len(mails) == 1
 
 
-def test_antwort_auf_sprachkurs_aufgabe_erzeugt_keine_folgeaufgabe(db, imap_env, mails):
-    """§4.9: der Reply-Flow ist fuer Karin geschlossen — trifft trotzdem
-    eine passende Marke ein, geht sie an Florian statt in die Recherche."""
+def _sprachkurs_erledigt(db, agent_type="sprachkurs_auswertung"):
+    """Eine erledigte Sprachkurs-Auswertung mit Token, wie telefon-ai sie anlegt."""
     task_id = queue.add_task(
         db,
         source="claude",
-        agent_type="sprachkurs_auswertung",
+        agent_type=agent_type,
         description="Sitzung auswerten",
         deliver_via="email",
         deliver_to="karin",
+        payload={"session_id": 42},
         konsument="sprachkurs",
     )
     # sprachkurs-mcp hat eigene claim_task/complete_task-Aequivalente
@@ -241,20 +242,60 @@ def test_antwort_auf_sprachkurs_aufgabe_erzeugt_keine_folgeaufgabe(db, imap_env,
     # die konsument='heim-agent' voraussetzen.
     db.execute("UPDATE tasks SET status='done', result=%s WHERE id=%s", ("Bonjour Karin!", task_id))
     db.commit()
-    token = antwort.token_erzeugen(db, task_id)
+    return task_id, antwort.token_erzeugen(db, task_id)
 
-    post = FakePostfach(
-        [("1", f"Re: [#{task_id}-{token}]", "karin@example.de", "Danke, das war toll heute!")]
-    )
 
-    assert antwort.hole_antworten(db, postfach=post) == 0
-    anzahl = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
-    assert anzahl == 1  # keine Folgeaufgabe, nur die urspruengliche Zeile
+def _karin_antwortet(task_id, token, text="Danke, das war toll heute!"):
+    return FakePostfach([("1", f"Re: [#{task_id}-{token}]", "karin@example.de", text)])
+
+
+def test_antwort_auf_sprachkurs_aufgabe_erzeugt_sprachkurs_folgeaufgabe(db, imap_env, mails):
+    """#52: Karins Antwort wird zur Folgeaufgabe fuer den sprachkurs-Worker —
+    im Format, das dragondiver/sprachkurs#34 erwartet."""
+    task_id, token = _sprachkurs_erledigt(db)
+
+    assert antwort.hole_antworten(db, postfach=_karin_antwortet(task_id, token)) == 1
+
+    with db.cursor(row_factory=dict_row) as cur:
+        neue = cur.execute("SELECT * FROM tasks WHERE id <> %s ORDER BY id", (task_id,)).fetchall()
+    assert len(neue) == 1  # genau eine Folgeaufgabe
+    neu = neue[0]
+    assert neu["konsument"] == "sprachkurs"
+    assert neu["source"] == "mail"
+    assert neu["agent_type"] == "sprachkurs_auswertung"
+    assert neu["deliver_via"] == "email" and neu["deliver_to"] == "karin"
+    assert neu["status"] == "queued"
+    assert neu["payload_json"] == {"session_id": 42, "karin_antwort": "Danke, das war toll heute!"}
+    assert neu["parent_task_id"] == task_id
+    assert queue.list_tasks(db, status="queued") == []  # keine heim-agent-Aufgabe
+
+    t = queue.get_task(db, task_id, konsument="sprachkurs")
+    assert t["reply_token_used_at"] is not None
+    assert antwort.hole_antworten(db, postfach=_karin_antwortet(task_id, token)) == 0
+
+
+def test_sprachkurs_antwort_wird_standardmaessig_gemeldet(db, imap_env, mails, monkeypatch):
+    monkeypatch.delenv("ANTWORT_MELDUNG_SPRACHKURS", raising=False)
+    task_id, token = _sprachkurs_erledigt(db)
+
+    antwort.hole_antworten(db, postfach=_karin_antwortet(task_id, token))
+
     assert len(mails) == 1
     assert "Karin" in mails[0][0]
     assert "Danke, das war toll heute!" in mails[0][1]
-    t = queue.get_task(db, task_id, konsument="sprachkurs")
-    assert t["reply_token_used_at"] is not None
+
+
+def test_sprachkurs_antwort_ohne_meldung_legt_trotzdem_folgeaufgabe_an(
+    db, imap_env, mails, monkeypatch
+):
+    monkeypatch.setenv("ANTWORT_MELDUNG_SPRACHKURS", "0")
+    task_id, token = _sprachkurs_erledigt(db)
+
+    assert antwort.hole_antworten(db, postfach=_karin_antwortet(task_id, token)) == 1
+
+    assert mails == []
+    anzahl = db.execute("SELECT count(*) FROM tasks WHERE konsument = 'sprachkurs'").fetchone()[0]
+    assert anzahl == 2
 
 
 def test_antwort_auf_fremden_konsument_entscheidet_ueber_konsument_nicht_agent_type(
@@ -263,27 +304,15 @@ def test_antwort_auf_fremden_konsument_entscheidet_ueber_konsument_nicht_agent_t
     """#39: Sollte agent_type im sprachkurs-Repo je von 'sprachkurs_auswertung'
     abweichen, darf trotzdem keine heim-agent-Folgeaufgabe aus fremden Inhalten
     entstehen — massgeblich ist die konsument-Spalte."""
-    task_id = queue.add_task(
-        db,
-        source="claude",
-        agent_type="irgendwas_anderes",
-        description="Sitzung auswerten",
-        deliver_via="email",
-        deliver_to="karin",
-        konsument="sprachkurs",
-    )
-    db.execute("UPDATE tasks SET status='done', result=%s WHERE id=%s", ("Bonjour!", task_id))
-    db.commit()
-    token = antwort.token_erzeugen(db, task_id)
+    task_id, token = _sprachkurs_erledigt(db, agent_type="irgendwas_anderes")
 
-    post = FakePostfach(
-        [("1", f"Re: [#{task_id}-{token}]", "karin@example.de", "Danke, das war toll heute!")]
-    )
+    assert antwort.hole_antworten(db, postfach=_karin_antwortet(task_id, token)) == 1
 
-    assert antwort.hole_antworten(db, postfach=post) == 0
-    anzahl = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
-    assert anzahl == 1  # keine Folgeaufgabe, obwohl agent_type nicht erkannt wird
-    assert len(mails) == 1
+    assert queue.list_tasks(db, status="queued") == []  # nichts fuer heim-agent
+    with db.cursor(row_factory=dict_row) as cur:
+        neu = cur.execute("SELECT * FROM tasks WHERE id <> %s", (task_id,)).fetchone()
+    assert neu["konsument"] == "sprachkurs"
+    assert neu["agent_type"] == "irgendwas_anderes"  # wie das Original, nicht geraten
 
 
 def test_ohne_konfiguration_kein_verbindungsversuch(db, monkeypatch, mails):

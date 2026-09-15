@@ -23,7 +23,7 @@ positiv gefiltert an jeder Selektionsstelle — keine Blockliste:
 | Worker | `konsument = 'heim-agent'` |
 | Sprachkurs-MCP (anderes Repo) | `konsument = 'sprachkurs'` |
 | `deliver.py` | **kein Filter** — stellt weiterhin alles zu |
-| `antwort.py` | `pruefe_token()` findet Tasks beider Konsumenten (muss selbst entscheiden); `folgeaufgabe()` legt die Folgeaufgabe explizit mit `original["konsument"]` an, und die Weiche zwischen Recherche-Folgeaufgabe und Florian-Benachrichtigung prueft `konsument`, nicht `agent_type` |
+| `antwort.py` | `pruefe_token()` findet Tasks beider Konsumenten (muss selbst entscheiden); `folgeaufgabe()` legt die Folgeaufgabe explizit mit `original["konsument"]` an, und die Weiche zwischen Recherche-Folgeaufgabe und Sprachkurs-Folgeaufgabe (`sprachkurs_folgeaufgabe()`, #52) prueft `konsument`, nicht `agent_type` |
 
 `deliver.py` bleibt absichtlich ungefiltert: Zustellung ist gemeinsame
 Infrastruktur, keine Zuständigkeitsfrage. Formatierung nach `agent_type`
