@@ -36,6 +36,13 @@ Fire-URLs (`CLAUDE_ROUTINE_FIRE_URL`/`CLAUDE_ROUTINE_API_KEY` für Recherche,
 `CLAUDE_SPRACHKURS_FIRE_URL`/`CLAUDE_SPRACHKURS_API_KEY` für die
 Sprachkurs-Auswertung, siehe `.env.example`).
 
+Antwortet Karin per Mail auf eine Sprachkurs-Auswertung, legt `antwort.py`
+daraus eine Folgeaufgabe für den Sprachkurs-Worker an (`konsument =
+'sprachkurs'`, `source = 'mail'`, Karins Text als `karin_antwort` im Payload;
+Issue #52). Florian bekommt dazu eine Meldung — `ANTWORT_MELDUNG_SPRACHKURS=0`
+schaltet nur die Meldung ab, die Folgeaufgabe entsteht trotzdem. Standard ist
+`1`, die Variable muss nicht gesetzt werden.
+
 ## Deploy
 
 Zwei Dienste laufen jetzt auf `raspi-agent.local`: `home-mcp`/`heim-worker`
