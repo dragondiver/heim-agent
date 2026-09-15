@@ -3,7 +3,7 @@ import urllib.error
 
 import pytest
 
-from heim_agent import deliver, queue
+from heim_agent import antwort, deliver, queue
 
 
 def _fertig(db, **kw):
@@ -262,8 +262,9 @@ def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
 
     `agent_type == 'sprachkurs_auswertung'` bekommt einen eigenen, blanken
     Betreff und den blanken `result` als Text — ohne Beschreibungszeile, ohne
-    das "Ergebnis:"-Geruest. Der Reply-Flow ist fuer Karin geschlossen: kein
-    Token im Betreff, kein Antwort-Hinweis, kein "[Heim-Agent] "-Praefix.
+    das "Ergebnis:"-Geruest. Seit #52 traegt der Betreff die Marke mit dem
+    Antwort-Token, damit Karins Antwort zur Folgeaufgabe wird; im Text bleibt
+    es blank: kein Antwort-Hinweis, kein "[Heim-Agent] "-Praefix.
     """
     gesehen = {}
 
@@ -288,7 +289,10 @@ def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
     )
 
     assert deliver.deliver_pending(db) == 1
-    assert gesehen["betreff"] == "Französisch mit Camille"
+    assert gesehen["betreff"].startswith("Französisch mit Camille [#")
+    zerlegt = antwort.betreff_zerlegen(gesehen["betreff"])
+    assert zerlegt is not None and zerlegt[0] == task_id
+    assert antwort.pruefe_token(db, *zerlegt) is not None  # Marke ist ein gueltiger Token
     assert "Ergebnis:" not in gesehen["body"]
     assert "Sitzung auswerten" not in gesehen["body"]
     assert gesehen["body"].startswith("Bonjour Karin, heute hast du toll")

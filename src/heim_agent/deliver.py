@@ -180,12 +180,13 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
     # ungefiltert und zustaendig fuer alle Konsumenten (Spec §13); nur das
     # Aussehen der Mail unterscheidet sich, nicht wer sie bekommt.
     #
-    # §4.9: Der Reply-Flow wird fuer Karin bewusst geschlossen — Antworten auf
-    # ihre Mails werden nicht mehr zur Folgeaufgabe (siehe antwort.py). Also
-    # gehoert weder der Antwort-Hinweis noch der Token sichtbar in ihren
-    # Brief: kein Betreff mit technischer Marke, kein "[Heim-Agent] "-Praefix.
+    # Seit #52 wird Karins Antwort auf Camilles Brief zur Folgeaufgabe fuer
+    # den sprachkurs-Worker (antwort.py). Dafuer muss die Marke in den
+    # Betreff, sonst kann antwort.py die Antwort keiner Aufgabe zuordnen
+    # (§4.9 galt bis dahin: Reply-Flow fuer Karin geschlossen). Der Rest
+    # bleibt blank: kein Antwort-Hinweis im Text, kein "[Heim-Agent] "-Praefix.
     if task["agent_type"] == "sprachkurs_auswertung":
-        betreff = "Französisch mit Camille"
+        betreff = f"Französisch mit Camille [#{task['id']}-{token}]"
         text = f"{kopfzeile}{task['result']}"
         praefix = False
     else:
