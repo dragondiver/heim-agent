@@ -39,22 +39,24 @@ def melde_queue(anzahl: int) -> bool:
         return False
     url = os.environ["HA_URL"].rstrip("/")
     body = json.dumps({"state": anzahl, "attributes": ATTRIBUTE}).encode()
-    req = urllib.request.Request(
-        f"{url}/api/states/{ENTITY}",
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {os.environ['HA_TOKEN']}",
-            "Content-Type": "application/json",
-        },
-    )
     try:
+        # Request() prueft die URL schon beim Bauen: ein Tippfehler wie http//host
+        # wirft ValueError, und das darf den Worker nicht abschiessen.
+        req = urllib.request.Request(
+            f"{url}/api/states/{ENTITY}",
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {os.environ['HA_TOKEN']}",
+                "Content-Type": "application/json",
+            },
+        )
         with urllib.request.urlopen(req, timeout=TIMEOUT_SEKUNDEN) as antwort:
             antwort.read()
     except urllib.error.HTTPError as e:
         log.warning("Home Assistant lehnt %s ab: Antwort %s", ENTITY, e.code)
         return False
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, ValueError) as e:
         log.warning("Home Assistant nicht erreichbar, %s nicht gemeldet: %s", ENTITY, e)
         return False
     return True

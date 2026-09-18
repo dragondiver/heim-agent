@@ -95,3 +95,13 @@ def test_ohne_konfiguration_kein_aufruf(db, monkeypatch, kein_ha):
 
     melde_queue(db)
     assert not ha_sensor.konfiguriert()
+
+
+def test_ha_url_ohne_schema_stoppt_den_worker_nicht(monkeypatch, caplog):
+    """Ein HA_URL mit Tippfehler wie http//host (Doppelpunkt vergessen) wirft schon beim Bauen des Requests ValueError —
+    das muss geloggt werden, nicht den Worker in eine Neustart-Schleife treiben."""
+    monkeypatch.setenv("HA_URL", "http//raspi-agent.local:8123")
+    monkeypatch.setenv("HA_TOKEN", "t")
+    with caplog.at_level(logging.WARNING, logger="heim_agent.ha_sensor"):
+        assert ha_sensor.melde_queue(1) is False
+    assert any("nicht gemeldet" in r.message for r in caplog.records)
