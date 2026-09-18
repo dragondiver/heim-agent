@@ -10,6 +10,9 @@ EnvironmentFile=/home/florian/sprachkurs/.env
 # systemd hat keinen Login-PATH, deshalb der venv-Pfad direkt, wie bei den
 # Geschwister-Units (home-mcp.service, heim-worker.service).
 ExecStart=/home/florian/sprachkurs/.venv/bin/sprachkurs-mcp
+# Der Dienst selbst faellt nach 5 s (uvicorn timeout_graceful_shutdown, #55);
+# das hier ist nur die Notbremse statt der systemd-Vorgabe von 90 s.
+TimeoutStopSec=15
 Restart=always
 RestartSec=5
 
