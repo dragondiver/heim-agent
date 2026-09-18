@@ -268,3 +268,25 @@ def test_secret_pfad_filter_maskiert_uvicorn_access_log():
     assert "<secret>" in ausgaben[0]
     assert "10.0.0.5:0" in ausgaben[0]  # IP und Status bleiben erhalten
     assert "200" in ausgaben[0]
+
+
+def test_main_startet_uvicorn_mit_kurzem_graceful_shutdown(monkeypatch):
+    """#55: mcp.run() reicht keine uvicorn-Optionen durch, deshalb startet
+    main() uvicorn selbst — mit timeout_graceful_shutdown, sonst wartet der
+    Stopp bis zu 90 s auf eine offene claude.ai-Sitzung (502 am Funnel)."""
+    from heim_agent import mcp_server
+
+    monkeypatch.setenv("MCP_SECRET", "s3cret")
+    monkeypatch.setenv("MCP_PORT", "8999")
+    aufrufe: list[dict] = []
+    monkeypatch.setattr(
+        mcp_server.uvicorn, "run", lambda app, **kw: aufrufe.append({"app": app, **kw})
+    )
+
+    mcp_server.main()
+
+    assert len(aufrufe) == 1
+    assert aufrufe[0]["port"] == 8999
+    assert aufrufe[0]["timeout_graceful_shutdown"] == mcp_server.GRACEFUL_SHUTDOWN_S
+    assert 0 < mcp_server.GRACEFUL_SHUTDOWN_S <= 10
+    assert aufrufe[0]["app"] is not None

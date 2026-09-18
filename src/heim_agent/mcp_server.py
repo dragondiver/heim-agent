@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Literal
 
 import psycopg
+import uvicorn
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -16,6 +17,9 @@ from heim_agent import queue
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("home-mcp")
+
+# Sekunden, die uvicorn beim Stopp auf offene Verbindungen wartet (#55).
+GRACEFUL_SHUTDOWN_S = 5
 
 # MCP-SDK 2.0: MCPServer ersetzt das frühere FastMCP; Host/Port/Pfad werden
 # nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
@@ -328,16 +332,25 @@ def main() -> None:
         public_host or "nur lokal",
     )
     # uvicorn protokolliert bei jedem Request die volle URL, Secret
-    # eingeschlossen (#44) — access_log=False laesst sich ueber mcp.run()
-    # nicht durchreichen, also maskiert ein Filter auf dem Access-Logger.
+    # eingeschlossen (#44), also maskiert ein Filter auf dem Access-Logger.
     logging.getLogger("uvicorn.access").addFilter(SecretPfadFilter(secret))
-    mcp.run(
-        transport="streamable-http",
-        host="127.0.0.1",
-        port=port,
+    app = mcp.streamable_http_app(
         # Der geheime Pfad IST die Zugangskontrolle: ohne ihn 404.
         streamable_http_path=f"/{secret}/mcp",
         transport_security=sicherheit,
+        host="127.0.0.1",
+    )
+    # uvicorn selbst starten statt mcp.run(): das reicht keine uvicorn-Optionen
+    # durch, und ohne timeout_graceful_shutdown wartet der Stopp auf offene
+    # StreamableHTTP-Sitzungen von claude.ai — am 16.09.2026 64 s, in denen
+    # der Funnel 502 lieferte (#55). Fuenf Sekunden reichen, die Sitzung
+    # verbindet sich nach dem Start neu.
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level=mcp.settings.log_level.lower(),
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
     )
 
 

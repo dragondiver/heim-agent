@@ -8,6 +8,9 @@ User=florian
 WorkingDirectory=/home/florian/heim-agent
 EnvironmentFile=/home/florian/heim-agent/.env
 ExecStart=/home/florian/heim-agent/.venv/bin/python -m heim_agent.mcp_server
+# Der Dienst selbst faellt nach 5 s (uvicorn timeout_graceful_shutdown, #55);
+# das hier ist nur die Notbremse statt der systemd-Vorgabe von 90 s.
+TimeoutStopSec=15
 Restart=always
 RestartSec=5
 
