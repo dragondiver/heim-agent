@@ -37,6 +37,10 @@ Pro Pi (`<pi>` = `raspi_agent` oder `telefon_ki`):
   `sensor.<pi>_ram` (%), `sensor.<pi>_platte` (%), `sensor.<pi>_laeuft_seit` (Zeitstempel)
 - `binary_sensor.<pi>_dienst_<unit>` je Eintrag in `PI_UNITS`, on = `systemctl is-active`
   sagt active. Bindestriche werden zu Unterstrichen (`home-mcp` → `dienst_home_mcp`).
+- optional `sensor.<name>_wlan_signal` je Eintrag in `FSAPI_HOSTS` (Frontier-Silicon-Radios
+  wie der Pure Evoke Play, herstellereigene 0–100-Skala, nicht mit den Pi-Prozenten
+  vergleichbar). Seit 18.09.2026 auf raspi-agent für `evoke_play=192.168.2.128`, weil der
+  Evoke am 2,4-GHz-Band des Studio-Repeaters zwischen 37 und 54 schwankte.
 
 Dashboard: **„Pis und Dienste"** in der HA-Seitenleiste (`/pis-dienste`), eine Sektion pro
 Pi plus CCU und Elektra. Elektra steht dort bislang nur als WLAN-Präsenz aus der

@@ -7,6 +7,8 @@ Konfiguration über Umgebungsvariablen (Env-Datei des systemd-Dienstes):
   PI_NAME    Präfix für entity_ids, z. B. raspi_agent
   PI_LABEL   Anzeigename, z. B. "raspi-agent"
   PI_UNITS   Leerzeichen-getrennte systemd-Units, z. B. "rundfunk home-mcp"
+  FSAPI_HOSTS  optional, Leerzeichen-getrennt "name=host" für Frontier-Silicon-Radios,
+               z. B. "evoke_play=192.168.2.128": meldet deren WLAN-Signal (PIN 1234)
 """
 
 import json
@@ -21,6 +23,7 @@ TOKEN = os.environ["HA_TOKEN"]
 NAME = os.environ["PI_NAME"]
 LABEL = os.environ.get("PI_LABEL", NAME)
 UNITS = os.environ.get("PI_UNITS", "").split()
+FSAPI_HOSTS = os.environ.get("FSAPI_HOSTS", "").split()
 
 
 def melde(entity: str, state, attrs: dict) -> None:
@@ -58,6 +61,19 @@ def boot_zeit() -> str:
     with open("/proc/uptime") as f:
         up = float(f.read().split()[0])
     return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() - up))
+
+
+def fsapi_rssi(host: str) -> int | None:
+    """WLAN-Signal (0-100, herstellereigene Skala) eines Frontier-Silicon-Radios."""
+    url = f"http://{host}/fsapi/GET/netRemote.sys.net.wlan.rssi?pin=1234"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            text = r.read().decode()
+    except OSError:
+        return None
+    if "<u8>" not in text:
+        return None
+    return int(text.split("<u8>")[1].split("</u8>")[0])
 
 
 def unit_aktiv(unit: str) -> bool:
@@ -115,4 +131,17 @@ for u in UNITS:
         f"binary_sensor.{NAME}_dienst_{u.replace('-', '_')}",
         "on" if unit_aktiv(u) else "off",
         {"friendly_name": f"Dienst {u}", "device_class": "running", "icon": "mdi:cog"},
+    )
+for eintrag in FSAPI_HOSTS:
+    name, host = eintrag.split("=", 1)
+    rssi = fsapi_rssi(host)
+    melde(
+        f"sensor.{name}_wlan_signal",
+        rssi if rssi is not None else "unavailable",
+        {
+            "friendly_name": f"{name.replace('_', ' ').title()} WLAN-Signal",
+            "unit_of_measurement": "%",
+            "state_class": "measurement",
+            "icon": "mdi:wifi",
+        },
     )
