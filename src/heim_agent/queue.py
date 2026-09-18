@@ -151,6 +151,16 @@ def list_tasks(
     return rows
 
 
+def count_tasks(conn: psycopg.Connection, status: str) -> int:
+    """Dieselbe Auswahl wie list_tasks(status=...), nur gezaehlt statt
+    aufgelistet — ohne LIMIT, damit der Zaehler bei mehr als 20 nicht luegt."""
+    row = conn.execute(
+        "SELECT count(*) FROM tasks WHERE status=%s AND konsument = 'heim-agent'",
+        (status,),
+    ).fetchone()
+    return int(row[0])
+
+
 def get_task(
     conn: psycopg.Connection, task_id: int, *, konsument: str = "heim-agent"
 ) -> dict[str, Any] | None:
