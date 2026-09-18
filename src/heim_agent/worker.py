@@ -22,7 +22,7 @@ from typing import Any
 import psycopg
 from dotenv import load_dotenv
 
-from heim_agent import antwort, deliver, notify, queue, routine
+from heim_agent import antwort, deliver, ha_sensor, notify, queue, routine
 from heim_agent.processor import process_task
 
 log = logging.getLogger("worker")
@@ -80,6 +80,16 @@ def _heartbeat(conn: psycopg.Connection) -> None:
         "ON CONFLICT (name) DO UPDATE SET seen_at = now()"
     )
     conn.commit()
+
+
+def melde_queue(conn: psycopg.Connection) -> None:
+    """Die Zahl der wartenden Aufgaben an Home Assistant geben (#58).
+
+    "Wartend" heisst hier dasselbe wie beim Budget-Alarm oben: status
+    'queued' fuer den Konsumenten heim-agent — auch terminierte Aufgaben, die
+    noch nicht faellig sind. Laufende zaehlen nicht, an denen arbeitet jemand.
+    """
+    ha_sensor.melde_queue(queue.count_tasks(conn, status="queued"))
 
 
 def run_once(
@@ -200,6 +210,12 @@ def main() -> None:
         log.info("Mail-Antworten werden abgeholt (Token %d Tage gueltig)", antwort.TOKEN_TAGE)
     else:
         log.info("Kein Postfach konfiguriert — auf Ergebnis-Mails kann nicht geantwortet werden")
+    if ha_sensor.konfiguriert():
+        log.info(
+            "Queue-Laenge geht nach jedem Durchlauf als %s an Home Assistant", ha_sensor.ENTITY
+        )
+    else:
+        log.info("HA_URL/HA_TOKEN fehlen — Queue-Laenge wird nicht an Home Assistant gemeldet")
 
     while True:
         try:
@@ -224,6 +240,9 @@ def main() -> None:
                 # ist — der teure Weg kommt nach allen guenstigen.
                 while run_once(conn, client, model=model, budget_usd=budget, notify=notify.send):
                     _heartbeat(conn)
+                # Zum Schluss den Stand nach Home Assistant — nach der Arbeit,
+                # damit die Kachel zeigt, was wirklich noch liegt.
+                melde_queue(conn)
         except psycopg.Error as e:
             # Kein Alarm: Die Datenbank ist gleich wieder da, und der
             # Watchdog schlaegt an, wenn der Heartbeat wirklich ausbleibt.
