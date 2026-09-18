@@ -1,0 +1,10 @@
+[Unit]
+Description=Pi-Status an Home Assistant melden
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=florian
+EnvironmentFile=/etc/pi-status.env
+ExecStart=/usr/bin/python3 /usr/local/lib/pi_status.py

@@ -69,6 +69,10 @@ als eigener Port:
 tailscale funnel --bg --set-path /sprachkurs http://127.0.0.1:8766
 ```
 
+Pi-Monitoring (CPU, Last, RAM, Platte, Dienst-Status) in Home Assistant:
+`deploy/pi-status/README.md`. Läuft als eigener systemd-Timer auf raspi-agent
+und telefon-ki, wird nicht von `push.sh` oder `install.sh` verwaltet.
+
 Die Connector-URL für claude.ai lautet damit
 `https://<PUBLIC_HOST>/sprachkurs/<SPRACHKURS_MCP_SECRET>/mcp` (Tailscale
 streift den Pfad-Präfix ab, der Server merkt nichts davon). Ein eigener
