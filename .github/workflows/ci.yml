@@ -46,10 +46,11 @@ jobs:
           python-version: "3.11"
           enable-cache: true
 
-      # Dependabot hebt nur pyproject.toml an und laesst uv.lock stehen; `uv run`
-      # loest dann stillschweigend neu auf und CI bleibt gruen, obwohl das
-      # Lockfile veraltet ist (so geschehen im September 2026). Hier faellt
-      # das auf, bevor der PR gruen wird.
+      # uv.lock muss zu pyproject.toml passen, sonst loest `uv run`
+      # stillschweigend neu auf und CI testet etwas anderes als das Lockfile.
+      # Im September 2026 lief Dependabot noch als `pip` und hob nur
+      # pyproject.toml an; seit der Umstellung auf `uv` (sprachkurs#54) pflegt
+      # es uv.lock mit. Der Check bleibt als Netz fuer Hand-Aenderungen.
       - name: Check lockfile
         run: uv lock --check
 
