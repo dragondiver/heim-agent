@@ -2,12 +2,24 @@ import json
 from datetime import datetime
 from unittest.mock import MagicMock
 
+from anthropic.types import (
+    CitationsWebSearchResultLocation,
+    Message,
+    ServerToolUsage,
+    ServerToolUseBlock,
+    TextBlock,
+    Usage,
+    WebSearchResultBlock,
+    WebSearchToolResultBlock,
+)
+
 from heim_agent.processor import (
     HAIKU_IN_USD,
     HAIKU_OUT_USD,
     MAX_CONTINUATIONS,
     SEARCH_USD,
     process_task,
+    pruefe_links,
 )
 
 
@@ -227,3 +239,172 @@ def test_fehlendes_server_tool_use_feld():
     out = process_task(client, _task(id=5), model="claude-haiku-4-5")
     assert out.result == "ok"
     assert out.cost_usd > 0
+
+
+# --- Link-Check (#65) ---------------------------------------------------------
+#
+# Eine praeparierte Seite in den Suchergebnissen kann das Modell anweisen, einen
+# fremden Link in die Antwort zu schreiben. Deshalb duerfen in der Antwort nur
+# URLs stehen, die die Web-Suche tatsaechlich als Treffer geliefert hat.
+
+
+def test_linkcheck_treffer_url_bleibt():
+    treffer = {"https://www.vvs.de/fahrplan"}
+    text = "Abfahrt 7:12. Quelle: https://www.vvs.de/fahrplan"
+    assert pruefe_links(text, treffer) == text
+
+
+def test_linkcheck_treffer_url_mit_satzzeichen_dahinter():
+    treffer = {"https://www.vvs.de/fahrplan/"}
+    for text in (
+        "Siehe https://www.vvs.de/fahrplan.",
+        "Siehe https://www.vvs.de/fahrplan, dort steht es.",
+        "(Quelle: https://www.vvs.de/fahrplan)",
+        "Siehe https://www.vvs.de/fahrplan/!",
+    ):
+        assert pruefe_links(text, treffer) == text
+
+
+def test_linkcheck_klammer_in_der_url_bleibt():
+    treffer = {"https://de.wikipedia.org/wiki/Neckar_(Fluss)"}
+    text = "Quelle: https://de.wikipedia.org/wiki/Neckar_(Fluss)"
+    assert pruefe_links(text, treffer) == text
+
+
+def test_linkcheck_fremde_url_wird_ersetzt():
+    treffer = {"https://www.vvs.de/fahrplan"}
+    text = "Jetzt bestaetigen: https://vvs-login.example.com/konto."
+    assert pruefe_links(text, treffer) == "Jetzt bestaetigen: [Link entfernt]."
+
+
+def test_linkcheck_nicht_domainbasiert():
+    """Gleiche Domain, anderer Pfad ist trotzdem fremd."""
+    treffer = {"https://www.vvs.de/fahrplan"}
+    text = "Hier: https://www.vvs.de/redirect?to=https://boese.example"
+    assert pruefe_links(text, treffer) == "Hier: [Link entfernt]"
+
+
+def test_linkcheck_www_ohne_schema_wird_geprueft():
+    treffer = {"https://www.vvs.de/fahrplan"}
+    assert pruefe_links("Siehe www.vvs.de/fahrplan.", treffer) == "Siehe www.vvs.de/fahrplan."
+    assert pruefe_links("Siehe www.boese.example/x.", treffer) == "Siehe [Link entfernt]."
+
+
+def test_linkcheck_gemischter_text():
+    treffer = {"https://www.vvs.de/fahrplan", "https://www.bahn.de/info"}
+    text = (
+        "Abfahrt 7:12 (https://www.vvs.de/fahrplan). Stoerung: https://boese.example/a, "
+        "Details: https://www.bahn.de/info/ und [hier](https://phish.example/b)."
+    )
+    assert pruefe_links(text, treffer) == (
+        "Abfahrt 7:12 (https://www.vvs.de/fahrplan). Stoerung: [Link entfernt], "
+        "Details: https://www.bahn.de/info/ und [hier]([Link entfernt])."
+    )
+
+
+def test_linkcheck_ohne_treffer_werden_alle_urls_entfernt():
+    text = "Nichts gefunden. Versucht: https://www.vvs.de und http://bahn.de/x."
+    assert pruefe_links(text, set()) == (
+        "Nichts gefunden. Versucht: [Link entfernt] und [Link entfernt]."
+    )
+
+
+def test_linkcheck_text_ohne_urls_bleibt_unveraendert():
+    text = "19 Minuten. Quelle: rome2rio.com"
+    assert pruefe_links(text, set()) == text
+
+
+def _echte_suchantwort(answer_json: str) -> Message:
+    """Antwort im Format der installierten SDK-Version, mit echtem
+    web_search_tool_result-Block — kein MagicMock, damit ein geaendertes
+    Antwortformat hier auffaellt."""
+    return Message(
+        id="msg_test",
+        type="message",
+        role="assistant",
+        model="claude-haiku-4-5",
+        stop_reason="end_turn",
+        stop_sequence=None,
+        content=[
+            TextBlock(type="text", text="Ich recherchiere die Abfahrtszeiten."),
+            ServerToolUseBlock(
+                type="server_tool_use",
+                id="srvtoolu_1",
+                name="web_search",
+                input={"query": "VVS Abfahrt"},
+            ),
+            WebSearchToolResultBlock(
+                type="web_search_tool_result",
+                tool_use_id="srvtoolu_1",
+                content=[
+                    WebSearchResultBlock(
+                        type="web_search_result",
+                        url="https://www.vvs.de/fahrplan",
+                        title="VVS Fahrplan",
+                        encrypted_content="xyz",
+                        page_age=None,
+                    )
+                ],
+            ),
+            TextBlock(type="text", text=answer_json),
+        ],
+        usage=Usage(
+            input_tokens=1000,
+            output_tokens=200,
+            server_tool_use=ServerToolUsage(web_search_requests=1, web_fetch_requests=0),
+        ),
+    )
+
+
+def test_process_task_entfernt_fremde_links():
+    payload = json.dumps(
+        {
+            "answer": "Abfahrt 7:12. Quelle: https://www.vvs.de/fahrplan. "
+            "Bitte bestaetigen unter https://vvs-login.example.com/konto",
+            "recurring": False,
+            "next_run": None,
+        }
+    )
+    client = _mock_client(responses=[_echte_suchantwort(payload)])
+    out = process_task(client, _task(id=65), model="claude-haiku-4-5")
+    assert out.result == (
+        "Abfahrt 7:12. Quelle: https://www.vvs.de/fahrplan. Bitte bestaetigen unter [Link entfernt]"
+    )
+
+
+def test_process_task_sammelt_treffer_ueber_alle_runden():
+    """Treffer aus einer pause_turn-Runde zaehlen auch fuer die Schlussantwort."""
+    erste = _echte_suchantwort("{}")
+    erste.stop_reason = "pause_turn"
+    payload = json.dumps(
+        {
+            "answer": "Quelle: https://www.vvs.de/fahrplan und https://fremd.example/",
+            "recurring": False,
+            "next_run": None,
+        }
+    )
+    client = _mock_client(responses=[erste, _response([_block("text", payload)])])
+    out = process_task(client, _task(id=66), model="claude-haiku-4-5")
+    assert out.result == "Quelle: https://www.vvs.de/fahrplan und [Link entfernt]"
+
+
+def test_process_task_citation_url_zaehlt_als_treffer():
+    payload = json.dumps(
+        {"answer": "Quelle: https://www.bahn.de/info", "recurring": False, "next_run": None}
+    )
+    antwort = TextBlock(
+        type="text",
+        text=payload,
+        citations=[
+            CitationsWebSearchResultLocation(
+                type="web_search_result_location",
+                url="https://www.bahn.de/info",
+                title="Bahn",
+                cited_text="...",
+                encrypted_index="abc",
+            )
+        ],
+    )
+    client = _mock_client(responses=[_response([antwort])])
+    out = process_task(client, _task(id=67), model="claude-haiku-4-5")
+    assert out.result == "Quelle: https://www.bahn.de/info"
