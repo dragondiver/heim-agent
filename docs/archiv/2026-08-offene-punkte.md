@@ -1,3 +1,19 @@
+> **Archiv, Stand 27.09.2026.** Diese Liste stammt aus der Zeit vor den
+> GitHub-Issues und wird nicht mehr gepflegt. Offene Arbeit steht auf dem Board
+> (https://github.com/users/dragondiver/projects/3). Verbleib der hier als offen
+> geführten Punkte:
+>
+> | Punkt | Stand |
+> |---|---|
+> | C2, C5, E2, E3 | erledigt — Zustellung per Mail und Rückruf läuft (`deliver.py`, telefon-ai `/api/agent/callback`) |
+> | C3 Versuchszähler | offen als heim-agent#66 |
+> | C6 Figurenliste | erledigt — `ROLLEN` wird aus dem `Figur`-Literal abgeleitet |
+> | C7 Gespräch ohne Obergrenze | gehört nach telefon-ai, dort als telefon-ai#86 |
+> | C8 Unzustellbares | erledigt — `watchdog._liegengeblieben()` |
+> | E5 OAuth | offen als heim-agent#64 |
+> | E6 Home Assistant | heim-agent#25, #56, #28 |
+> | E7 Rest (5-Minuten-Zeitplan in Cowork abschalten) | nicht prüfbar aus dem Repo |
+
 # Offene Punkte — Stand 2026-08-14, abends
 
 ## Vorfall am 14.08.: Connector nicht erreichbar

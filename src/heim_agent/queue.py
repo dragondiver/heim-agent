@@ -1,4 +1,4 @@
-"""Task-Queue auf agent_tasks — der Vertrag zwischen Telefon, MCP und Worker."""
+"""Task-Queue auf tasks — der Vertrag zwischen Telefon, MCP und Worker."""
 
 import json
 from datetime import datetime

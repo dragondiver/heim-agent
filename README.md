@@ -4,6 +4,43 @@ Der Haus-Agent: nimmt Aufgaben per Telefon oder MCP-Connector entgegen, legt
 sie in einer gemeinsamen Postgres-Queue (`tasks`) ab und liefert fertige
 Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 
+## Dienste auf raspi-agent
+
+| systemd-Einheit | Was sie tut |
+|---|---|
+| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): nur Queue-Werkzeuge, kein Shell, kein Dateisystem |
+| `heim-worker` | Zusteller und Notnagel (`worker.py`): stellt Ergebnisse zu, feuert die Routine, holt Mail-Antworten per IMAP |
+| `heim-watchdog.timer` | alle 10 Minuten `watchdog.py`: Herzschlag, MCP-Erreichbarkeit, liegengebliebene Ergebnisse |
+| `heim-alarm@` | Mail, wenn der Watchdog-Lauf selbst fehlschlägt (`OnFailure=` an `heim-watchdog.service`, `alarm.py`) |
+| `sprachkurs-mcp` | zweiter MCP-Server aus dem Nachbar-Checkout `~/sprachkurs`, siehe „Deploy“ |
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `src/heim_agent/queue.py` | die Queue auf der Tabelle `tasks` — der Vertrag zwischen Telefon, MCP und Worker |
+| `src/heim_agent/deliver.py`, `notify.py` | Zustellung per Rückruf (telefon-ai, Elektra) oder Mail über Resend |
+| `src/heim_agent/antwort.py` | Antwort auf eine Ergebnis-Mail legt eine Folgeaufgabe an |
+| `src/heim_agent/routine.py` | ruft die Claude-Routine per Fire-URL, wenn Arbeit da ist |
+| `src/heim_agent/processor.py` | Notnagel: erledigt eine Aufgabe selbst mit Haiku und Web-Suche |
+| `src/heim_agent/ha_sensor.py` | Queue-Länge als Sensor an Home Assistant |
+| `db/` | `schema.sql`, `bootstrap.sql` |
+| `deploy/` | systemd-Einheiten, `push.sh`, `install.sh`, `pi-status/` |
+| `docs/superpowers/` | Specs und Pläne; `docs/archiv/` hält die alte Liste offener Punkte vom August |
+
+Offene Arbeit steht als Issues auf dem Board, nicht in `docs/`.
+
+## Tests
+
+```bash
+set -a; . ./.env; set +a
+uv run --extra dev python -m pytest -q
+uv run ruff check . && uv run ruff format --check .
+```
+
+Die Tests brauchen `TASKS_TEST_DATABASE_URL` in der `.env` — eine eigene
+Test-Datenbank, nie die echte Queue.
+
 ## Zwei Routinen, eine Queue
 
 Seit der Sprachkurs-Auswertung dazukam, teilen sich zwei unabhängige
@@ -26,12 +63,16 @@ Begründung: Spec §13 im `sprachkurs`-Repo
 |---|---|
 | `routine.kandidaten()` | `konsument = 'heim-agent'` |
 | `queue.claim_task()` | `konsument = 'heim-agent'` |
+| `queue.get_task()` / `complete_task()` / `cancel_task()` / `fail_task()` | `konsument = 'heim-agent'` (Default-Parameter) |
 | Worker | `konsument = 'heim-agent'` |
 | Sprachkurs-MCP (anderes Repo) | `konsument = 'sprachkurs'` |
 | `deliver.py` | **kein Filter** — stellt weiterhin alles zu |
+| `antwort.py` | `pruefe_token()` findet Tasks beider Konsumenten und entscheidet selbst; die Weiche zur Sprachkurs-Folgeaufgabe (`sprachkurs_folgeaufgabe()`, #52) prüft `konsument`, nicht `agent_type` |
 
 `deliver.py` bleibt bewusst ungefiltert: Zustellung ist gemeinsame
-Infrastruktur, keine Zuständigkeitsfrage. Beide Routinen feuern über eigene
+Infrastruktur, keine Zuständigkeitsfrage. Formatierung nach `agent_type`
+(etwa der eigene Mailrahmen für `sprachkurs_auswertung`) ist davon
+unabhängig: Sie entscheidet nicht, wer beliefert wird, nur wie. Beide Routinen feuern über eigene
 Fire-URLs (`CLAUDE_ROUTINE_FIRE_URL`/`CLAUDE_ROUTINE_API_KEY` für Recherche,
 `CLAUDE_SPRACHKURS_FIRE_URL`/`CLAUDE_SPRACHKURS_API_KEY` für die
 Sprachkurs-Auswertung, siehe `.env.example`).
@@ -45,10 +86,10 @@ schaltet nur die Meldung ab, die Folgeaufgabe entsteht trotzdem. Standard ist
 
 ## Deploy
 
-Zwei Dienste laufen jetzt auf `raspi-agent.local`: `home-mcp`/`heim-worker`
-aus diesem Repo, dazu `sprachkurs-mcp` aus dem Nachbar-Checkout
-`~/sprachkurs`. `deploy/push.sh` spiegelt beide Repos und startet alle
-Dienste neu; `deploy/sprachkurs-mcp.service` ist die systemd-Unit für den
+Die Dienste dieses Repos laufen neben `sprachkurs-mcp` aus dem
+Nachbar-Checkout `~/sprachkurs` auf `raspi-agent.local`. `deploy/push.sh`
+spiegelt beide Repos per rsync und startet `home-mcp`, `heim-worker` und
+`sprachkurs-mcp` neu; `deploy/sprachkurs-mcp.service` ist die systemd-Unit für den
 zweiten Server.
 
 Die `.env` von `sprachkurs` auf dem Pi braucht eigene Werte —
