@@ -165,8 +165,10 @@ streichen und begründen.
 
 ## In Cloud-Sessions (claude.ai/code)
 
-Eine Cloud-Session sieht nur dieses eine Repo. Das Board (User-Project) und
-die Nachbar-Repos sind von dort meist nicht erreichbar. Dann gilt: keine
-Board-Arbeit versuchen, Schnittstellen zu Nachbar-Repos als offene Frage im
-PR festhalten statt raten, und Entscheidungen, die ins Issue gehören, im
-PR-Text oder Bericht notieren, damit der Orchestrator sie überträgt.
+Eine Cloud-Session sieht nur dieses eine Repo. Das Board ist von dort
+**bewusst nicht erreichbar** — es bleibt Mac-only, beim Orchestrator
+(Entscheidung 27.09.2026; kein GitHub-Token in der Cloud-Umgebung). Also:
+keine Board-Arbeit versuchen und nicht nach Umwegen suchen. Schnittstellen zu
+Nachbar-Repos als offene Frage im PR festhalten statt raten. Entscheidungen
+und Board-Vorschläge (Spalte, Priority, Autonomy) in den PR-Text oder Bericht
+schreiben, damit der Orchestrator sie überträgt.
