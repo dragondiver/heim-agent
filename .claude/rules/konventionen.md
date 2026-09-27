@@ -1,6 +1,6 @@
 <!--
-  Gemeinsame Regeln für alle fünf Repos (telefon-ai, heim-agent, mise-en-place,
-  rundfunk, sprachkurs). NICHT HIER BEARBEITEN, wenn du diese Datei in einem
+  Gemeinsame Regeln für alle sechs Repos (telefon-ai, heim-agent, mise-en-place,
+  rundfunk, sprachkurs, status-display). NICHT HIER BEARBEITEN, wenn du diese Datei in einem
   Repo unter .claude/rules/ liest: Die Quelle liegt auf Florians Mac unter
   ~/Development/claude-konventionen/konventionen.md und wird per sync.sh in
   alle Repos verteilt. Änderungen hier würden beim nächsten Sync überschrieben.
@@ -8,8 +8,8 @@
 
 # Konventionen für Florians Repos
 
-Diese Regeln gelten in allen fünf Repos: `telefon-ai`, `heim-agent`,
-`mise-en-place`, `rundfunk`, `sprachkurs` (Owner `dragondiver`). Die
+Diese Regeln gelten in allen sechs Repos: `telefon-ai`, `heim-agent`,
+`mise-en-place`, `rundfunk`, `sprachkurs`, `status-display` (Owner `dragondiver`). Die
 `CLAUDE.md` bzw. `AGENTS.md` des jeweiligen Repos geht bei Widerspruch vor.
 
 ## Die wichtigste Regel: erst am Code prüfen
@@ -30,7 +30,7 @@ Schreibe ihn als Kommentar ins Issue.
 
 ## Board „Development" (GitHub Project #3)
 
-Alle offenen Issues der fünf Repos laufen in **einem** Board:
+Alle offenen Issues der sechs Repos laufen in **einem** Board:
 <https://github.com/users/dragondiver/projects/3>. Die Repos bleiben
 getrennt, kein Monorepo, keine zweite Übersicht daneben.
 
