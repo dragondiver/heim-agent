@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 
 import psycopg
 import uvicorn
@@ -50,15 +50,6 @@ PERSONEN = {"florian", "karin"}
 # Berlinerin ist seit 2026-08-17 raus: Ziffer 3 ist jetzt der
 # Franzoesischkurs, und Camille (die neue Figur dort) traegt keine
 # Botenauftraege aus — sie ersetzt Berlinerin nicht (Plan-2-Ruling).
-ROLLEN = {
-    "Hamburger",
-    "Schwabe",
-    "Verrückter Professor",
-    "Gärtnerin",
-    "Französischer Koch",
-    "Tech-Enthusiast",
-    "Künstliche Intelligenz",
-}
 # Leerer String zuerst: das ist die Vorgabe "keine bestimmte Figur".
 Figur = Literal[
     "",
@@ -70,6 +61,9 @@ Figur = Literal[
     "Tech-Enthusiast",
     "Künstliche Intelligenz",
 ]
+# Die gueltigen Figuren ohne die leere Vorgabe. Aus dem Literal abgeleitet,
+# damit die Liste nur an einer Stelle steht (offene Punkte C6).
+ROLLEN = frozenset(get_args(Figur)) - {""}
 
 
 def _connect() -> psycopg.Connection:
