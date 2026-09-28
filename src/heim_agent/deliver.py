@@ -119,6 +119,10 @@ def _ring(task: dict[str, Any]) -> bool:
     token = os.environ.get("CALLBACK_TOKEN")
     if token:
         kopf["X-Agent-Token"] = token
+    else:
+        # Grundsatz oben: nichts endet still — auch nicht ein unauthentifizierter
+        # Versand, weil CALLBACK_TOKEN vergessen wurde.
+        log.warning("CALLBACK_TOKEN ist nicht gesetzt — Rückruf-POST geht ohne X-Agent-Token raus")
 
     req = urllib.request.Request(url, data=daten, headers=kopf, method="POST")
     try:
@@ -150,6 +154,8 @@ def _kuvert(task: dict[str, Any]) -> bool:
     token = os.environ.get("ELEKTRA_TOKEN")
     if token:
         kopf["X-Agent-Token"] = token
+    else:
+        log.warning("ELEKTRA_TOKEN ist nicht gesetzt — Kuvert-POST geht ohne X-Agent-Token raus")
     req = urllib.request.Request(url, data=daten, headers=kopf, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=15) as antwort:
