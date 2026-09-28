@@ -135,6 +135,20 @@ def _altern(db, task_id, minuten):
     db.commit()
 
 
+def test_rueckruf_ohne_token_warnt_laut(db, monkeypatch, mails, caplog):
+    """Fehlschlaege enden nie still — auch ein vergessenes CALLBACK_TOKEN nicht:
+    der Rueckruf geht dann unauthentifiziert raus, aber leise war das noch nie."""
+    gesendet = {}
+    _fake_post(monkeypatch, gesendet, status=202)
+    monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8080/api/agent/callback")
+    monkeypatch.delenv("CALLBACK_TOKEN", raising=False)
+    with caplog.at_level("WARNING", logger="deliver"):
+        _fertig(db, deliver_via="callback")
+        deliver.deliver_pending(db)
+    assert gesendet["token"] is None
+    assert "CALLBACK_TOKEN" in caplog.text
+
+
 def test_rueckruf_wartet_zwischen_versuchen(db, monkeypatch, mails):
     """Sofort wieder anzurufen hilft nicht — der Anrufer telefoniert ja noch."""
     monkeypatch.setenv("CALLBACK_URL", "http://telefon-ki.local:8090/api/agent/callback")
@@ -409,6 +423,18 @@ def test_elektra_bekommt_das_ergebnis_als_kuvert(db, monkeypatch, mails):
     assert gesendet["token"] == "geheim"
     assert queue.get_task(db, task_id)["delivered_at"] is not None
     assert mails == []
+
+
+def test_elektra_ohne_token_warnt_laut(db, monkeypatch, mails, caplog):
+    gesendet = {}
+    _fake_post(monkeypatch, gesendet)
+    monkeypatch.setenv("ELEKTRA_URL", "http://raspi-agent.local:8003/rundfunk/nachricht")
+    monkeypatch.delenv("ELEKTRA_TOKEN", raising=False)
+    with caplog.at_level("WARNING", logger="deliver"):
+        _fertig(db, deliver_via="elektra")
+        deliver.deliver_pending(db)
+    assert gesendet["token"] is None
+    assert "ELEKTRA_TOKEN" in caplog.text
 
 
 def test_ohne_elektra_url_sofort_per_mail(db, monkeypatch, mails):
