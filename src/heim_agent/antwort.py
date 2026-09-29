@@ -58,6 +58,11 @@ ZITAT = re.compile(
 
 FEHLER_MARKE = "imap_error"
 FEHLER_STILLE_MINUTEN = 60
+# Seit wann das Postfach am Stueck nicht erreichbar ist. Erst nach dieser
+# Geduld wird gemeldet — einzelne DNS-Aussetzer beim Minutenabruf sind kein
+# Ausfall, der naechste Abruf holt die Antwort ohnehin.
+FEHLER_SEIT_MARKE = "imap_error_since"
+FEHLER_GEDULD_MINUTEN = 15
 
 
 def konfiguriert() -> bool:
@@ -249,6 +254,18 @@ def _nur_text(nachricht: email.message.Message) -> str:
 
 
 def _fehler_melden(conn: psycopg.Connection, notifier, fehler: Exception) -> None:
+    conn.execute(
+        "INSERT INTO heartbeat (name, seen_at) VALUES (%s, now()) ON CONFLICT (name) DO NOTHING",
+        (FEHLER_SEIT_MARKE,),
+    )
+    conn.commit()
+    seit = conn.execute(
+        "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = %s",
+        (FEHLER_SEIT_MARKE,),
+    ).fetchone()[0]
+    if seit < FEHLER_GEDULD_MINUTEN * 60:
+        return
+
     row = conn.execute(
         "SELECT extract(epoch FROM now() - seen_at) FROM heartbeat WHERE name = %s",
         (FEHLER_MARKE,),
@@ -277,13 +294,17 @@ def hole_antworten(conn: psycopg.Connection, postfach: Any = None, notifier=None
     melde = notifier or notify.send
     try:
         if postfach is not None:
-            return _durchlauf(conn, postfach, melde)
-        with Postfach() as p:
-            return _durchlauf(conn, p, melde)
+            angelegt = _durchlauf(conn, postfach, melde)
+        else:
+            with Postfach() as p:
+                angelegt = _durchlauf(conn, p, melde)
     except (imaplib.IMAP4.error, OSError) as e:
         log.error("Postfach nicht erreichbar: %s", e)
         _fehler_melden(conn, melde, e)
         return 0
+    conn.execute("DELETE FROM heartbeat WHERE name = %s", (FEHLER_SEIT_MARKE,))
+    conn.commit()
+    return angelegt
 
 
 def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:

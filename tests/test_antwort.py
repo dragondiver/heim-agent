@@ -326,3 +326,54 @@ def test_ohne_konfiguration_kein_verbindungsversuch(db, monkeypatch, mails):
     monkeypatch.setattr(antwort, "Postfach", darf_nicht)
     assert antwort.hole_antworten(db) == 0
     assert antwort.konfiguriert() is False
+
+
+class KaputtesPostfach:
+    """Wie ein Postfach, dessen Server gerade nicht aufloesbar ist."""
+
+    def kandidaten(self):
+        raise OSError(-5, "No address associated with hostname")
+
+
+def _fehler_seit(db, minuten):
+    db.execute(
+        "UPDATE heartbeat SET seen_at = now() - make_interval(mins => %s) WHERE name = %s",
+        (minuten, antwort.FEHLER_SEIT_MARKE),
+    )
+    db.commit()
+
+
+def _melder():
+    meldungen = []
+    return meldungen, lambda titel, text: meldungen.append(titel)
+
+
+def test_einzelner_aussetzer_meldet_sich_nicht(db, imap_env):
+    """Ein DNS-Schluckauf beim Minutenabruf ist kein Ausfall — am 29.09.2026
+    kamen so fuenf Alarm-Mails an einem Tag, obwohl jeder naechste Abruf klappte."""
+    meldungen, melde = _melder()
+    assert antwort.hole_antworten(db, KaputtesPostfach(), melde) == 0
+    assert meldungen == []
+
+
+def test_anhaltender_ausfall_meldet_sich(db, imap_env):
+    meldungen, melde = _melder()
+    antwort.hole_antworten(db, KaputtesPostfach(), melde)
+    _fehler_seit(db, antwort.FEHLER_GEDULD_MINUTEN)
+
+    antwort.hole_antworten(db, KaputtesPostfach(), melde)
+    assert meldungen == ["Postfach nicht erreichbar"]
+
+    antwort.hole_antworten(db, KaputtesPostfach(), melde)
+    assert len(meldungen) == 1  # die Stunden-Sperre gilt weiter
+
+
+def test_erfolgreicher_abruf_setzt_die_geduld_zurueck(db, imap_env, mails):
+    meldungen, melde = _melder()
+    antwort.hole_antworten(db, KaputtesPostfach(), melde)
+    _fehler_seit(db, antwort.FEHLER_GEDULD_MINUTEN)
+
+    antwort.hole_antworten(db, FakePostfach([]), melde)
+    antwort.hole_antworten(db, KaputtesPostfach(), melde)
+
+    assert meldungen == []  # neuer Aussetzer, neue Frist
