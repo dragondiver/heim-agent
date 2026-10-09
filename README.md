@@ -25,7 +25,7 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 | `src/heim_agent/processor.py` | Notnagel: erledigt eine Aufgabe selbst mit Haiku und Web-Suche |
 | `src/heim_agent/ha_sensor.py` | Queue-Länge als Sensor an Home Assistant |
 | `db/` | `schema.sql`, `bootstrap.sql` |
-| `deploy/` | systemd-Einheiten, `push.sh`, `install.sh`, `pi-status/` |
+| `deploy/` | systemd-Einheiten, `push.sh`, `install.sh`, `pi-status/`, `net-watchdog/` (Netz-Wächter) |
 | `docs/superpowers/` | Specs und Pläne; `docs/archiv/` hält die alte Liste offener Punkte vom August |
 
 Offene Arbeit steht als Issues auf dem Board, nicht in `docs/`.

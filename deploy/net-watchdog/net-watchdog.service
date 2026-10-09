@@ -1,0 +1,6 @@
+[Unit]
+Description=Netz pruefen, bei Ausfall NetworkManager bzw. den Pi neu starten
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/net_watchdog.sh
