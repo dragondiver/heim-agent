@@ -24,7 +24,8 @@ STALE_RUNNING_MINUTES = 10
 # gescheitert gilt. Ohne Grenze kreist eine Aufgabe, die ihren Bearbeiter jedes
 # Mal abstuerzen laesst (zu gross, Endlosschleife), fuer immer durch die Queue —
 # 'running' sieht nach Arbeit aus. Gleiche Haltung wie routine.MAX_SCHUESSE und
-# deliver.MAX_ATTEMPTS: nach drei Anlaeufen ist Schluss und jemand erfaehrt es.
+# deliver.MAX_ATTEMPTS: nach drei Rueckholungen (also vier Vergaben: Erstvergabe plus
+# drei Rueckholungen) ist Schluss und jemand erfaehrt es.
 MAX_CLAIM_ATTEMPTS = 3
 
 
