@@ -79,3 +79,9 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id INT;
 -- deliver.py filtert bewusst NICHT: Zustellung ist gemeinsame
 -- Infrastruktur.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS konsument TEXT NOT NULL DEFAULT 'heim-agent';
+
+-- Versuchszaehler fuer liegengebliebene Aufgaben (ab 2026-10-09, #66): jede
+-- Rueckholung nach STALE_RUNNING_MINUTES zaehlt; nach MAX_CLAIM_ATTEMPTS wird
+-- die Aufgabe failed statt erneut vergeben. Ohne das kreist eine Aufgabe, die
+-- ihren Bearbeiter jedes Mal abstuerzen laesst, endlos durch die Queue.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS claim_attempts INT NOT NULL DEFAULT 0;

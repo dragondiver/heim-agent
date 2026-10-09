@@ -7,6 +7,8 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from heim_agent import notify
+
 # Eine Aufgabe, die so lange auf 'running' steht, gilt als liegengeblieben und
 # wird neu vergeben. Ohne das blockiert jeder abgebrochene Bearbeiter — etwa
 # ein geschlossenes Chat-Fenster — seine Aufgabe dauerhaft, und niemand merkt
@@ -17,6 +19,13 @@ from psycopg.rows import dict_row
 # paar Laeufe brauchen. Zu kurz waere aber schlimmer — dann holt sich ein
 # zweiter Lauf eine Aufgabe, an der noch jemand arbeitet.
 STALE_RUNNING_MINUTES = 10
+
+# Wie oft eine liegengebliebene Aufgabe zurueckgeholt wird, bevor sie als
+# gescheitert gilt. Ohne Grenze kreist eine Aufgabe, die ihren Bearbeiter jedes
+# Mal abstuerzen laesst (zu gross, Endlosschleife), fuer immer durch die Queue —
+# 'running' sieht nach Arbeit aus. Gleiche Haltung wie routine.MAX_SCHUESSE und
+# deliver.MAX_ATTEMPTS: nach drei Anlaeufen ist Schluss und jemand erfaehrt es.
+MAX_CLAIM_ATTEMPTS = 3
 
 
 def add_task(
@@ -60,10 +69,14 @@ def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[st
     geholt hat. Ohne die Karenz wuerden beide um dieselbe Arbeit rennen — und
     der Worker kostet Geld, Cowork nicht.
     """
+    _erschoepfte_abschliessen(conn)
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
             """
-            UPDATE tasks SET status = 'running', started_at = now()
+            UPDATE tasks SET status = 'running', started_at = now(),
+                -- jede Rueckholung einer liegengebliebenen Aufgabe zaehlt
+                claim_attempts = claim_attempts
+                    + CASE WHEN status = 'running' THEN 1 ELSE 0 END
             WHERE id = (
                 SELECT id FROM tasks
                 WHERE (
@@ -89,6 +102,39 @@ def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[st
         ).fetchone()
     conn.commit()
     return row
+
+
+def _erschoepfte_abschliessen(conn: psycopg.Connection) -> None:
+    """Liegengebliebene Aufgaben, die schon MAX_CLAIM_ATTEMPTS-mal
+    zurueckgeholt wurden, werden nicht noch einmal vergeben, sondern als
+    gescheitert abgeschlossen — und gemeldet, denn kein Fehlerpfad endet still.
+    """
+    rows = conn.execute(
+        """
+        UPDATE tasks SET status = 'failed', finished_at = now(), error = %s
+        WHERE status = 'running'
+          AND started_at < now() - make_interval(mins => %s)
+          AND konsument = 'heim-agent'
+          AND claim_attempts >= %s
+        RETURNING id, description
+        """,
+        (
+            f"Nach {MAX_CLAIM_ATTEMPTS} Rueckholungen liegengeblieben — der Bearbeiter "
+            "hat die Aufgabe nie abgeschlossen.",
+            STALE_RUNNING_MINUTES,
+            MAX_CLAIM_ATTEMPTS,
+        ),
+    ).fetchall()
+    conn.commit()
+    for task_id, beschreibung in rows:
+        notify.send(
+            f"Aufgabe #{task_id} gescheitert: liegengeblieben",
+            f"Aufgabe #{task_id} ({beschreibung[:70]}) wurde {MAX_CLAIM_ATTEMPTS}-mal "
+            f"nach {STALE_RUNNING_MINUTES} min ohne Abschluss zurueckgeholt und ist jetzt "
+            "als gescheitert markiert. Wahrscheinlich bringt sie ihren Bearbeiter "
+            "jedes Mal zum Absturz. Nach der Ursache sehen; zum erneuten Versuch "
+            "eine neue Aufgabe anlegen.",
+        )
 
 
 def complete_task(
