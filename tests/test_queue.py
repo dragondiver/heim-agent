@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 from heim_agent import queue
 
@@ -153,3 +154,71 @@ def test_fail_task_markiert_keine_sprachkurs_aufgabe_fehlgeschlagen(db):
         db.execute("SELECT status FROM tasks WHERE id = %s", (sprachkurs_id,)).fetchone()[0]
         == "running"
     )
+
+
+def _altern(db, task_id):
+    """Die Aufgabe so aussehen lassen, als laege sie seit Ewigkeiten auf 'running'."""
+    db.execute(
+        "UPDATE tasks SET started_at = now() - interval '%s minutes' WHERE id = %%s"
+        % (queue.STALE_RUNNING_MINUTES + 5),
+        (task_id,),
+    )
+    db.commit()
+
+
+def _versuche(db, task_id):
+    return db.execute("SELECT claim_attempts FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+
+
+def test_rueckholung_zaehlt_versuche_hoch(db):
+    task_id = _add(db)
+    assert queue.claim_task(db)["id"] == task_id
+    assert _versuche(db, task_id) == 0  # Erstvergabe ist keine Rueckholung
+    _altern(db, task_id)
+    wieder = queue.claim_task(db)
+    assert wieder["id"] == task_id and wieder["claim_attempts"] == 1
+    _altern(db, task_id)
+    assert queue.claim_task(db)["claim_attempts"] == 2
+
+
+def test_nach_obergrenze_wird_aufgabe_failed_und_gemeldet(db, monkeypatch):
+    senden = MagicMock(return_value=True)
+    monkeypatch.setattr("heim_agent.notify.send", senden)
+    task_id = _add(db)
+    queue.claim_task(db)
+    for _ in range(queue.MAX_CLAIM_ATTEMPTS):
+        _altern(db, task_id)
+        assert queue.claim_task(db)["id"] == task_id
+    senden.assert_not_called()
+
+    _altern(db, task_id)
+    assert queue.claim_task(db) is None  # nicht noch einmal vergeben
+    task = queue.get_task(db, task_id)
+    assert task["status"] == "failed"
+    assert task["finished_at"] is not None
+    assert "liegengeblieben" in task["error"]
+    senden.assert_called_once()
+    assert f"#{task_id}" in senden.call_args[0][0]
+
+
+def test_erschoepfte_aufgabe_blockiert_die_naechste_nicht(db, monkeypatch):
+    monkeypatch.setattr("heim_agent.notify.send", MagicMock(return_value=True))
+    kaputt = _add(db)
+    queue.claim_task(db)
+    db.execute("UPDATE tasks SET claim_attempts = %s", (queue.MAX_CLAIM_ATTEMPTS,))
+    _altern(db, kaputt)
+    gesund = _add(db, description="Zweite")
+    assert queue.claim_task(db)["id"] == gesund
+    assert queue.get_task(db, kaputt)["status"] == "failed"
+
+
+def test_normale_aufgaben_bleiben_unberuehrt(db, monkeypatch):
+    senden = MagicMock(return_value=True)
+    monkeypatch.setattr("heim_agent.notify.send", senden)
+    laufend, wartend = _add(db), _add(db, description="Zweite")
+    assert queue.claim_task(db)["id"] == laufend  # frisch, nie liegengeblieben
+    assert queue.claim_task(db)["id"] == wartend
+    assert queue.claim_task(db) is None
+    assert _versuche(db, laufend) == 0 and _versuche(db, wartend) == 0
+    assert queue.get_task(db, laufend)["status"] == "running"
+    senden.assert_not_called()
