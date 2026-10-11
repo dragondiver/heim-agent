@@ -19,7 +19,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from heim_agent import antwort, notify
+from heim_agent import antwort, mailformat, notify
 
 log = logging.getLogger("deliver")
 
@@ -109,7 +109,8 @@ def _ring(task: dict[str, Any]) -> bool:
             "task_id": task["id"],
             "agent_type": task["agent_type"],
             "description": task["description"],
-            "result": task["result"],
+            # Stimmen lesen keine Auszeichnung: ohne das hiesse es "Raute Raute".
+            "result": mailformat.klartext(task["result"] or ""),
             # Wer vorliest. Leer heisst: die neutrale KI-Stimme.
             "role_name": task["role_name"] or "",
         },
@@ -144,7 +145,7 @@ def _kuvert(task: dict[str, Any]) -> bool:
             "task_id": task["id"],
             "agent_type": task["agent_type"],
             "description": task["description"],
-            "result": task["result"],
+            "result": mailformat.klartext(task["result"] or ""),
             "role_name": task["role_name"] or "",
             "art": "rueckruf",
         },
@@ -195,10 +196,18 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
         betreff = f"Französisch mit Camille [#{task['id']}-{token}]"
         text = f"{kopfzeile}{task['result']}"
         praefix = False
+        auszeichnung = text
     else:
         betreff = f"Aufgabe erledigt [#{task['id']}-{token}]"
         text = f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}{hinweis_antwort}"
         praefix = True
+        # Fuer den HTML-Teil: Auftrag abgesetzt, Ergebnis als eigener
+        # Abschnitt. Der Text-Teil bleibt wie gehabt.
+        auszeichnung = (
+            f"{kopfzeile}**Auftrag:** {task['description']}\n\n---\n\n"
+            f"{task['result']}"
+            + (f"\n\n---\n\n*{hinweis_antwort.strip()}*" if hinweis_antwort else "")
+        )
 
     return notify.send(
         betreff,
@@ -206,6 +215,7 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
         an=task["deliver_to"] or "",
         antwort_an=ruecklauf,
         praefix=praefix,
+        html=mailformat.html(auszeichnung),
     )
 
 

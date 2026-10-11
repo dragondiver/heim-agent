@@ -228,8 +228,10 @@ def complete_task(task_id: int, result: str, role_name: Figur = "") -> str:
     """Das Ergebnis eines Agent-Tasks zurueckschreiben und ihn abschliessen.
 
     Nur moeglich fuer eine Aufgabe, die du zuvor mit claim_task uebernommen
-    hast — eine ID aus list_tasks reicht nicht. Nenne im Ergebnis die Quellen
-    (URLs). Hat die Recherche nichts ergeben, schreib das ehrlich hin — eine
+    hast — eine ID aus list_tasks reicht nicht. Schreib das Ergebnis in
+    Markdown (Absaetze, ## Ueberschriften, Aufzaehlungen, Tabellen zum
+    Vergleichen) — die Mail wird daraus formatiert, fuers Vorlesen wird die
+    Auszeichnung entfernt. Nenne im Ergebnis die Quellen (URLs). Hat die Recherche nichts ergeben, schreib das ehrlich hin — eine
     belegte Fehlanzeige ist brauchbar, eine plausible Erfindung nicht.
 
     role_name: WER es am Telefon vorliest. Waehl die Figur zum Thema —
