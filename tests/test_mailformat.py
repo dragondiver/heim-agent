@@ -45,3 +45,7 @@ def test_klartext_fuers_vorlesen():
 def test_klartext_laesst_gewoehnlichen_text_in_ruhe():
     text = "Zwei Stunden, 3 * 4 = 12. Quelle: bahn.de"
     assert mailformat.klartext(text) == text
+
+
+def test_klartext_ohne_listenmarker():
+    assert mailformat.klartext("Neu:\n* eins\n- zwei\n  + drei") == "Neu:\neins\nzwei\n  drei"

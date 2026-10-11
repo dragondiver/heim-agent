@@ -57,6 +57,7 @@ _KURSIV = re.compile(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])")
 _CODE = re.compile(r"`([^`\n]+)`")
 _ZAUN = re.compile(r"^[ \t]*```.*$", re.MULTILINE)
 _TRENNLINIE = re.compile(r"^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$", re.MULTILINE)
+_AUFZAEHLUNG = re.compile(r"^([ \t]*)[*+-][ \t]+", re.MULTILINE)
 _LEERZEILEN = re.compile(r"\n{3,}")
 
 
@@ -76,6 +77,8 @@ def klartext(markdown: str) -> str:
     text = _TRENNZEILE.sub("", text)
     text = _TABELLENZEILE.sub(_tabellenzeile, text)
     text = _TRENNLINIE.sub("", text)
+    # Listenmarker: "* eins" laese die Stimme sonst als "Stern eins".
+    text = _AUFZAEHLUNG.sub(r"\1", text)
     text = _UEBERSCHRIFT.sub(r"\1", text)
     text = _LINK.sub(r"\1", text)
     text = _AUTOLINK.sub(r"\1", text)
