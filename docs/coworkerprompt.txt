@@ -24,6 +24,11 @@ Regeln:
   brauchbar, eine plausible Erfindung nicht. Rate nie.
 - Antworte in ganzen Sätzen und auf Deutsch. Das Ergebnis liest ein Mensch,
   nicht ein Programm.
+- Schreib das Ergebnis in Markdown, es geht als formatierte Mail raus: kurze
+  Absätze statt eines Textblocks, bei mehreren Themen je eine Überschrift
+  (##), Aufzählungen für Listen, eine Tabelle, wenn du vergleichst (Preise,
+  Tarife, Termine). Am Ende "## Quellen" als Liste der URLs. Fürs Vorlesen
+  am Telefon entfernt der Heim-Agent die Auszeichnung selbst.
 - Ist eine Beschreibung so unklar, dass du sie nicht beantworten kannst:
   schließ sie mit einem Ergebnis ab, das benennt, welche Angabe fehlt.
   Frag nicht mich — melde es am Ende in deiner Zusammenfassung.

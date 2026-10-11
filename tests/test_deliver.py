@@ -24,7 +24,7 @@ def mails(monkeypatch):
     class Kasten(list):
         ok = True
 
-        def send(self, subject, body, an="", antwort_an="", praefix=True):
+        def send(self, subject, body, an="", antwort_an="", praefix=True, html=""):
             self.append((subject, body))
             return self.ok
 
@@ -242,7 +242,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
     """
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an="", praefix=True):
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
         gesehen["an"] = an
         gesehen["betreff"] = subject
         return True
@@ -256,7 +256,7 @@ def test_mail_geht_an_den_gewuenschten_empfaenger(db, monkeypatch):
 def test_betreff_traegt_den_antwort_token(db, monkeypatch):
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an="", praefix=True):
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
         gesehen["betreff"] = subject
         return True
 
@@ -282,7 +282,7 @@ def test_sprachkurs_mail_traegt_keinen_bericht(db, monkeypatch):
     """
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an="", praefix=True):
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
         gesehen["betreff"] = subject
         gesehen["body"] = body
         gesehen["praefix"] = praefix
@@ -318,7 +318,7 @@ def test_research_mail_bleibt_unveraendert(db, monkeypatch):
     """Gegenprobe: fuer alle anderen agent_type aendert sich kein Byte."""
     gesehen = {}
 
-    def fake(subject, body, an="", antwort_an="", praefix=True):
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
         gesehen["betreff"] = subject
         gesehen["body"] = body
         return True
@@ -481,3 +481,41 @@ def test_kurze_antwort_an_elektra_ohne_mail(db, monkeypatch, mails):
     _fertig(db, deliver_via="elektra")
     assert deliver.deliver_pending(db) == 1
     assert mails == []
+
+
+def test_mail_bekommt_formatierten_html_teil(db, monkeypatch):
+    """11.10.2026: Eine Recherche ueber vier Themen kam als ein einziger
+    Absatz an. Das Ergebnis ist Markdown; die Mail traegt es als HTML, der
+    Text-Teil bleibt als Rueckfall."""
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
+        gesehen["body"] = body
+        gesehen["html"] = html
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    task_id = queue.add_task(
+        db, source="claude", agent_type="research", description="Tarife?", deliver_via="email"
+    )
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "## Tarife\n\n| Tarif | Preis |\n|---|---|\n| Pro | 20 |")
+    assert deliver.deliver_pending(db) == 1
+    assert "<h2>Tarife</h2>" in gesehen["html"]
+    assert "<td" in gesehen["html"] and ">Pro</td>" in gesehen["html"]
+    assert "Tarife?" in gesehen["html"]
+    assert "| Pro | 20 |" in gesehen["body"]
+
+
+def test_vorlesen_bekommt_klartext_statt_markdown(db, monkeypatch, mails):
+    """Die Stimme liest, was im result steht — Markdown hiesse "Raute Raute"."""
+    gesendet = {}
+    _fake_post(monkeypatch, gesendet)
+    monkeypatch.setenv("ELEKTRA_URL", "http://raspi-agent.local:8003/rundfunk/nachricht")
+    task_id = queue.add_task(
+        db, source="claude", agent_type="research", description="Wetter?", deliver_via="elektra"
+    )
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "## Wetter\n\n**Sonnig**, 18 Grad.")
+    deliver.deliver_pending(db)
+    assert gesendet["body"]["result"] == "Wetter\n\nSonnig, 18 Grad."

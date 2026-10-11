@@ -51,7 +51,14 @@ def empfaenger(wunsch: str) -> str:
     return os.environ.get("NOTIFY_EMAIL", "")
 
 
-def send(subject: str, body: str, an: str = "", antwort_an: str = "", praefix: bool = True) -> bool:
+def send(
+    subject: str,
+    body: str,
+    an: str = "",
+    antwort_an: str = "",
+    praefix: bool = True,
+    html: str = "",
+) -> bool:
     """Nie werfen — eine gescheiterte Benachrichtigung darf den Worker nicht
     anhalten. Sie landet dann wenigstens im Log.
 
@@ -61,6 +68,9 @@ def send(subject: str, body: str, an: str = "", antwort_an: str = "", praefix: b
     praefix=False laesst "[Heim-Agent] " im Betreff weg — fuer Mails an Karin
     (Camilles Brief), wo der Systemname nichts zu suchen hat. Alle anderen
     Aufrufer bekommen weiterhin die Vorgabe True.
+
+    html: optionaler HTML-Teil. body bleibt immer dabei — als Rueckfall fuer
+    Mailprogramme ohne HTML und fuer die Vorschauzeile.
     """
     key = os.environ.get("RESEND_API_KEY")
     ziel = empfaenger(an)
@@ -75,6 +85,7 @@ def send(subject: str, body: str, an: str = "", antwort_an: str = "", praefix: b
             "to": [ziel],
             "subject": f"[Heim-Agent] {subject}" if praefix else subject,
             "text": body,
+            **({"html": html} if html else {}),
             # Antworten sollen im ueberwachten Postfach landen, nicht beim
             # Absender: darauf antwortet man, und daraus wird eine Folgeaufgabe.
             **({"reply_to": antwort_an} if antwort_an else {}),

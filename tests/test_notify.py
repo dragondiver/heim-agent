@@ -127,3 +127,21 @@ def test_resend_kennung_landet_im_log(monkeypatch, caplog):
     with caplog.at_level("INFO"):
         assert notify.send("Betreff", "Text") is True
     assert "8211ee2f" in caplog.text
+
+
+def test_html_teil_geht_mit(monkeypatch):
+    gesendet = {}
+
+    def fake_urlopen(req, timeout=None):
+        gesendet["body"] = json.loads(req.data)
+        return FakeAntwort()
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "agent@example.com")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", fake_urlopen)
+    notify.send("Betreff", "Text", html="<p>Text</p>")
+    assert gesendet["body"]["html"] == "<p>Text</p>"
+    assert gesendet["body"]["text"] == "Text"
+    notify.send("Betreff", "Text")
+    assert "html" not in gesendet["body"]
