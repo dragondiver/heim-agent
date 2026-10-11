@@ -374,3 +374,79 @@ def test_alarm_endet_laut_wenn_alle_versuche_scheitern(monkeypatch):
     assert exc.value.code == 1
     assert len(aufrufe) == 5
     assert pausen == [30, 60, 120, 240]
+
+
+# --- Entwarnung (#88) ---------------------------------------------------------
+
+
+def _entwarnungen(mails):
+    return [b for b, _ in mails if "Entwarnung" in b]
+
+
+def test_verschwundener_befund_gibt_genau_eine_entwarnung(db, kein_mcp, mails):
+    """Am 10.10. kam die Alarm-Mail, eine Entwarnung nicht. Stunden spaeter
+    sah es noch so aus, als stuende der Worker."""
+    _puls(db, 30)
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(mails) == 1
+
+    _puls(db, 1)
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(_entwarnungen(mails)) == 1
+    assert "Worker schlaegt wieder" in _entwarnungen(mails)[0]
+
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(_entwarnungen(mails)) == 1
+    assert len(mails) == 2
+
+
+def test_keine_entwarnung_solange_befund_bleibt(db, kein_mcp, mails):
+    _puls(db, 30)
+    watchdog.lauf(db, notifier=mails.send)
+    watchdog.lauf(db, notifier=mails.send)
+    assert _entwarnungen(mails) == []
+
+
+def test_keine_entwarnung_ohne_vorherigen_alarm(db, kein_mcp, mails):
+    _puls(db, 1)
+    watchdog.lauf(db, notifier=mails.send)
+    assert mails == []
+
+
+def test_entwarnung_nur_fuer_die_verschwundene_marke(db, monkeypatch, mcp_env, mails):
+    """Kommt der Worker zurueck, waehrend der Connector weiter tot ist, gibt
+    es nur fuer den Worker Entwarnung."""
+
+    def fake(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.delenv("SPRACHKURS_MCP_PUBLIC_HOST", raising=False)
+    monkeypatch.delenv("SPRACHKURS_MCP_SECRET", raising=False)
+    _puls(db, 30)
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(mails) == 2
+
+    _puls(db, 1)
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(_entwarnungen(mails)) == 1
+    assert "Worker" in _entwarnungen(mails)[0]
+
+
+def test_neuer_alarm_nach_entwarnung_gibt_neue_entwarnung(db, kein_mcp, mails):
+    """Genau eine je Alarm — nicht eine fuer alle Zeiten."""
+    _puls(db, 30)
+    watchdog.lauf(db, notifier=mails.send)
+    _puls(db, 1)
+    watchdog.lauf(db, notifier=mails.send)
+
+    db.execute(
+        "UPDATE heartbeat SET seen_at = now() - interval '61 minutes' WHERE name = 'wd_puls'"
+    )
+    db.commit()
+    _puls(db, 30)
+    watchdog.lauf(db, notifier=mails.send)
+    _puls(db, 1)
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(_entwarnungen(mails)) == 2
+    assert len(mails) == 4

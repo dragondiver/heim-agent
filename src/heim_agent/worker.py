@@ -22,7 +22,7 @@ from typing import Any
 import psycopg
 from dotenv import load_dotenv
 
-from heim_agent import antwort, deliver, ha_sensor, notify, queue, routine
+from heim_agent import antwort, db, deliver, ha_sensor, notify, queue, routine
 from heim_agent.processor import process_task
 
 log = logging.getLogger("worker")
@@ -219,7 +219,7 @@ def main() -> None:
 
     while True:
         try:
-            with psycopg.connect(url, connect_timeout=10) as conn:
+            with db.connect(url, connect_timeout=10) as conn:
                 _heartbeat(conn)
                 # Zuerst zustellen — das ist der Normalfall und kostet nichts.
                 raus = deliver.deliver_pending(conn)

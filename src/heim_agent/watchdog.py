@@ -32,7 +32,7 @@ from typing import Any
 
 import psycopg
 
-from heim_agent import deliver, notify, routine
+from heim_agent import db, deliver, notify, routine
 
 log = logging.getLogger("watchdog")
 
@@ -166,6 +166,44 @@ def _darf_melden(conn: psycopg.Connection, marke: str) -> bool:
     return True
 
 
+# Zweite Zeile in heartbeat je Marke: "<marke>_offen" steht dort, solange
+# fuer einen Befund gemeldet wurde und er noch nicht verschwunden ist.
+# seen_at haelt den Zeitpunkt der ersten Meldung. Dasselbe Muster wie
+# antwort.FEHLER_SEIT_MARKE — kein neues Schema noetig.
+OFFEN_SUFFIX = "_offen"
+
+# Wofuer die Marken stehen, fuer den Betreff der Entwarnung.
+WAS = {
+    "wd_puls": "Der Worker schlaegt wieder",
+    "wd_mcp": "Der MCP-Connector antwortet wieder",
+    "wd_mcp_sprachkurs": "Der Sprachkurs-MCP-Connector antwortet wieder",
+    "wd_liegengeblieben": "Keine unzustellbaren Ergebnisse mehr",
+}
+
+
+def _alarm_oeffnen(conn: psycopg.Connection, marke: str) -> None:
+    conn.execute(
+        "INSERT INTO heartbeat (name, seen_at) VALUES (%s, now()) ON CONFLICT (name) DO NOTHING",
+        (marke + OFFEN_SUFFIX,),
+    )
+    conn.commit()
+
+
+def _offene_alarme(conn: psycopg.Connection) -> dict[str, str]:
+    """Marke -> Zeitpunkt der ersten Meldung (lokale Zeit, als Text)."""
+    rows = conn.execute(
+        "SELECT name, to_char(seen_at AT TIME ZONE 'Europe/Berlin', 'DD.MM. HH24:MI') "
+        "FROM heartbeat WHERE name LIKE 'wd\\_%%' AND name LIKE %s",
+        ("%" + OFFEN_SUFFIX,),
+    ).fetchall()
+    return {name.removesuffix(OFFEN_SUFFIX): seit for name, seit in rows}
+
+
+def _alarm_schliessen(conn: psycopg.Connection, marke: str) -> None:
+    conn.execute("DELETE FROM heartbeat WHERE name = %s", (marke + OFFEN_SUFFIX,))
+    conn.commit()
+
+
 def pruefe(conn: psycopg.Connection) -> list[tuple[str, str]]:
     """Alle Pruefungen. Rueckgabe: (Marke, Befund) je Fund."""
     befunde = []
@@ -193,11 +231,30 @@ def lauf(conn: psycopg.Connection, notifier: Any = None) -> int:
     """Ein Durchgang. Rueckgabe: wie viele Befunde gemeldet wurden."""
     melde = notifier or notify.send
     gemeldet = 0
-    for marke, text in pruefe(conn):
+    befunde = pruefe(conn)
+    for marke, text in befunde:
         log.warning("%s: %s", marke, text.splitlines()[0])
         if _darf_melden(conn, marke):
             melde(f"Waechter: {text.splitlines()[0]}", text)
+            _alarm_oeffnen(conn, marke)
             gemeldet += 1
+
+    # Entwarnung: genau eine je Alarm, sobald der gemeldete Befund weg ist.
+    # Am 10.10. kam die Alarm-Mail an, eine Entwarnung nicht — Stunden
+    # spaeter sah es noch so aus, als stuende der Worker (#88).
+    noch_da = {marke for marke, _ in befunde}
+    for marke, seit in _offene_alarme(conn).items():
+        if marke in noch_da:
+            continue
+        was = WAS.get(marke, f"Befund '{marke}' ist verschwunden")
+        log.info("Entwarnung %s (gemeldet seit %s)", marke, seit)
+        melde(
+            f"Waechter: Entwarnung - {was}",
+            f"{was}.\n\nGemeldet war der Befund seit {seit}; beim letzten Lauf "
+            "des Waechters war er nicht mehr da.",
+        )
+        _alarm_schliessen(conn, marke)
+
     if not gemeldet:
         log.info("Alles in Ordnung")
     return gemeldet
@@ -219,7 +276,7 @@ def main() -> None:
         log.info("Hinweis: keine Routine konfiguriert")
     else:
         log.info("Aktive Routinen: %s", ", ".join(aktive))
-    with psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=15) as conn:
+    with db.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=15) as conn:
         lauf(conn)
 
 

@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from heim_agent import queue
+from heim_agent import db, queue
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -67,7 +67,7 @@ ROLLEN = frozenset(get_args(Figur)) - {""}
 
 
 def _connect() -> psycopg.Connection:
-    return psycopg.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
+    return db.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
 
 
 class SecretPfadFilter(logging.Filter):
