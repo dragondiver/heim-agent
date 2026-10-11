@@ -440,13 +440,29 @@ def test_neuer_alarm_nach_entwarnung_gibt_neue_entwarnung(db, kein_mcp, mails):
     _puls(db, 1)
     watchdog.lauf(db, notifier=mails.send)
 
-    db.execute(
-        "UPDATE heartbeat SET seen_at = now() - interval '61 minutes' WHERE name = 'wd_puls'"
-    )
-    db.commit()
     _puls(db, 30)
     watchdog.lauf(db, notifier=mails.send)
     _puls(db, 1)
     watchdog.lauf(db, notifier=mails.send)
     assert len(_entwarnungen(mails)) == 2
     assert len(mails) == 4
+
+
+def test_wiederkehr_nach_entwarnung_meldet_sofort(db, kein_mcp, mails):
+    """Nach einer Entwarnung darf das Stundensiegel einen zurueckgekehrten
+    Befund nicht verschlucken. Sonst sagt die letzte Mail "alles gut",
+    waehrend der Worker schon wieder steht — bis zu 60 Minuten lang (#88)."""
+    _puls(db, 30)
+    assert watchdog.lauf(db, notifier=mails.send) == 1
+    assert len(mails) == 1
+
+    _puls(db, 1)
+    watchdog.lauf(db, notifier=mails.send)
+    assert len(_entwarnungen(mails)) == 1
+    assert len(mails) == 2
+
+    _puls(db, 30)
+    assert watchdog.lauf(db, notifier=mails.send) == 1
+    assert len(mails) == 3
+    assert "Entwarnung" not in mails[2][0]
+    assert "Worker schweigt" in mails[2][0]

@@ -200,7 +200,13 @@ def _offene_alarme(conn: psycopg.Connection) -> dict[str, str]:
 
 
 def _alarm_schliessen(conn: psycopg.Connection, marke: str) -> None:
-    conn.execute("DELETE FROM heartbeat WHERE name = %s", (marke + OFFEN_SUFFIX,))
+    # Mit der Offen-Zeile faellt auch das Stundensiegel aus _darf_melden.
+    # Sonst haelt es einen Befund, der kurz nach der Entwarnung wiederkommt,
+    # bis zu STILLE_MINUTEN still — und die letzte Mail sagt "alles gut" (#88).
+    conn.execute(
+        "DELETE FROM heartbeat WHERE name IN (%s, %s)",
+        (marke + OFFEN_SUFFIX, marke),
+    )
     conn.commit()
 
 
