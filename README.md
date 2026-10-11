@@ -25,7 +25,7 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 | `src/heim_agent/processor.py` | Notnagel: erledigt eine Aufgabe selbst mit Haiku und Web-Suche |
 | `src/heim_agent/ha_sensor.py` | Queue-Länge als Sensor an Home Assistant |
 | `db/` | `schema.sql`, `bootstrap.sql` |
-| `deploy/` | systemd-Einheiten, `push.sh`, `install.sh`, `pi-status/`, `net-watchdog/` (Netz-Wächter) |
+| `deploy/` | systemd-Einheiten, `push.sh`, `pi-env-push.sh`, `install.sh`, `pi-status/`, `net-watchdog/` (Netz-Wächter) |
 | `docs/superpowers/` | Specs und Pläne; `docs/archiv/` hält die alte Liste offener Punkte vom August |
 
 Offene Arbeit steht als Issues auf dem Board, nicht in `docs/`.
@@ -99,8 +99,27 @@ Datenbankbenutzer** `sprachkurs` mit eigenem Passwort — der Wert ist absichtli
 ein anderer als in der `heim-agent`-`.env` und darf nicht von dort kopiert
 werden; wer das tut, lässt den Sprachkurs unter dem Worker-Benutzer laufen und
 umgekehrt), `SPRACHKURS_MCP_SECRET`, `SPRACHKURS_MCP_PORT` und
-`SPRACHKURS_MCP_PUBLIC_HOST`. Sie ist git-ignored wie die von `heim-agent` und
-wird nicht von diesem Repo verwaltet.
+`SPRACHKURS_MCP_PUBLIC_HOST`. Sie ist git-ignored wie die von `heim-agent`.
+
+### Die `.env` auf den Pis
+
+Die einzige Quelle für die `.env`-Dateien ist 1Password: ein Environment
+`<repo>/.env` pro Repo, das für Mac und Pi gilt (#87). Auf dem Mac ist es
+im Repo als `.env` eingehängt, eine Named Pipe. Auf die Pis kommt es mit
+
+```bash
+deploy/pi-env-push.sh heim-agent   # auch: sprachkurs, rundfunk, telefon-ai
+```
+
+Das Skript vergleicht pro Name über Prüfsummen und zeigt nur Namen, nie Werte.
+Ist alles gleich, schreibt es nichts. Sonst fragt es nach, sichert die alte
+Datei als `.env.bak`, schreibt mit Rechten 600 und misst nach. Die Dienste
+startet es **nicht** neu, es nennt sie nur. Einen Wert ändert man also in der
+1Password-App, dann `pi-env-push.sh`, dann den genannten Neustart.
+
+Was nur auf dem Pi anders sein muss und kein Geheimnis ist, gehört nicht in die
+`.env`, sondern per `Environment=` in die systemd-Unit (Beispiel:
+`KITELEFON_PLATFORM` in telefon-ai).
 
 Öffentlich erreichbar ist der Sprachkurs-MCP über denselben
 Tailscale-Funnel wie `home-mcp` — als Pfad auf Port 443 eingehängt, nicht
