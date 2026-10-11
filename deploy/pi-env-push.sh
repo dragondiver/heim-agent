@@ -45,7 +45,8 @@ quelle=${QUELLE:-$HOME/Development/$repo/.env}
 
 # Liest eine .env von stdin und gibt pro Name "NAME<TAB>sha256" aus. Dieselbe
 # einfache Lesart auf beiden Seiten, damit Anfuehrungszeichen um einen Wert
-# keinen Unterschied machen. Laeuft lokal und auf dem Pi (dort nur python3).
+# keinen Unterschied machen. Laeuft nur auf dem Mac, die Pi-Datei wird per ssh
+# hergeholt.
 # shellcheck disable=SC2016
 pruefsummen='
 import hashlib, sys
@@ -112,11 +113,16 @@ fi
 # Auf dem Pi: alte Datei sichern, neue nur fuer den Besitzer lesbar anlegen und
 # erst komplett geschrieben an ihren Platz schieben. mv auf demselben
 # Dateisystem ist atomar — ein Dienst, der gerade startet, sieht nie eine halbe
-# Datei.
+# Datei. Reisst die Verbindung mitten im Strom ab, endet cat trotzdem mit 0 —
+# deshalb vor dem mv die Laenge pruefen, sonst bliebe eine gekuerzte Datei.
+laenge=$(printf '%s\n' "$inhalt" | wc -c | tr -d ' ')
 printf '%s\n' "$inhalt" | ssh "$host" "set -e; umask 077
   ziel=$pfad
-  [ -f \"\$ziel\" ] && cp -p \"\$ziel\" \"\$ziel.bak\"
   cat > \"\$ziel.neu\"
+  if [ \"\$(wc -c < \"\$ziel.neu\")\" -ne $laenge ]; then
+    rm -f \"\$ziel.neu\"; echo '  !! Übertragung unvollständig, nichts geändert.' >&2; exit 1
+  fi
+  [ -f \"\$ziel\" ] && cp -p \"\$ziel\" \"\$ziel.bak\"
   chmod 600 \"\$ziel.neu\"
   mv \"\$ziel.neu\" \"\$ziel\""
 
