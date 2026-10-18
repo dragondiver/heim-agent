@@ -2,6 +2,7 @@ import json
 from datetime import datetime
 from unittest.mock import MagicMock
 
+import pytest
 from anthropic.types import (
     CitationsWebSearchResultLocation,
     Message,
@@ -18,6 +19,7 @@ from heim_agent.processor import (
     HAIKU_OUT_USD,
     MAX_CONTINUATIONS,
     SEARCH_USD,
+    Verweigert,
     process_task,
     pruefe_links,
 )
@@ -78,7 +80,7 @@ def test_einfache_aufgabe():
     payload = json.dumps(
         {"answer": "Etwa 25 Minuten über die A81.", "recurring": False, "next_run": None}
     )
-    out = process_task(_mock_client(payload), _task(), model="claude-haiku-4-5")
+    out = process_task(_mock_client(payload), _task(), model="claude-haiku-5-5")
     assert out.result == "Etwa 25 Minuten über die A81."
     assert out.next_run is None
     erwartet = 1000 / 1e6 * HAIKU_IN_USD + 200 / 1e6 * HAIKU_OUT_USD
@@ -96,21 +98,21 @@ def test_wiederkehrende_aufgabe_liefert_next_run():
     out = process_task(
         _mock_client(payload, searches=2),
         _task(id=2, description="jeden Tag News"),
-        model="claude-haiku-4-5",
+        model="claude-haiku-5-5",
     )
     assert out.next_run == datetime.fromisoformat("2026-08-13T06:00:00+00:00")
     assert out.cost_usd > 2 * SEARCH_USD  # Web-Suchen eingepreist
 
 
 def test_kaputtes_json_faellt_auf_rohtext_zurueck():
-    out = process_task(_mock_client("kein json"), _task(id=3), model="claude-haiku-4-5")
+    out = process_task(_mock_client("kein json"), _task(id=3), model="claude-haiku-5-5")
     assert out.result == "kein json"
     assert out.next_run is None
 
 
 def test_recurring_ohne_next_run_bleibt_einmalig():
     payload = json.dumps({"answer": "ok", "recurring": True, "next_run": None})
-    out = process_task(_mock_client(payload), _task(id=4), model="claude-haiku-4-5")
+    out = process_task(_mock_client(payload), _task(id=4), model="claude-haiku-5-5")
     assert out.next_run is None
 
 
@@ -120,7 +122,7 @@ def test_json_im_markdown_zaun():
         '```json\n{"answer": "19 Minuten. Quelle: rome2rio.com", '
         '"recurring": false, "next_run": null}\n```'
     )
-    out = process_task(_mock_client(payload), _task(id=6), model="claude-haiku-4-5")
+    out = process_task(_mock_client(payload), _task(id=6), model="claude-haiku-5-5")
     assert out.result == "19 Minuten. Quelle: rome2rio.com"
 
 
@@ -133,7 +135,7 @@ def test_cite_tags_werden_entfernt():
             "next_run": None,
         }
     )
-    out = process_task(_mock_client(payload), _task(id=7), model="claude-haiku-4-5")
+    out = process_task(_mock_client(payload), _task(id=7), model="claude-haiku-5-5")
     assert out.result == "19 Minuten bei 18,6 km. Quelle: rome2rio.com"
     assert "<cite" not in out.result
 
@@ -164,7 +166,7 @@ def test_letzter_textblock_gewinnt_bei_web_suche():
             )
         ]
     )
-    out = process_task(client, _task(id=11), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=11), model="claude-haiku-5-5")
     assert out.result == "Biotonne: alle 14 Tage, naechste am 14.08."
 
 
@@ -178,7 +180,7 @@ def test_json_zaun_mitten_im_fliesstext():
         '```json\n{"answer": "Termine nur personalisiert bei der AVL abrufbar.", '
         '"recurring": false, "next_run": null}\n```'
     )
-    out = process_task(_mock_client(payload), _task(id=14), model="claude-haiku-4-5")
+    out = process_task(_mock_client(payload), _task(id=14), model="claude-haiku-5-5")
     assert out.result == "Termine nur personalisiert bei der AVL abrufbar."
 
 
@@ -203,7 +205,7 @@ def test_pause_turn_wird_fortgesetzt_und_kosten_summiert():
             ),
         ]
     )
-    out = process_task(client, _task(id=12), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=12), model="claude-haiku-5-5")
 
     assert out.result == "Fertig."
     assert client.messages.create.call_count == 2
@@ -225,7 +227,7 @@ def test_pause_turn_fortsetzungslimit_greift():
         stop_reason="pause_turn",
     )
     client = _mock_client(repeat=dauerpause)
-    out = process_task(client, _task(id=13), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=13), model="claude-haiku-5-5")
 
     # Erstaufruf + MAX_CONTINUATIONS Fortsetzungen, dann Schluss.
     assert client.messages.create.call_count == 1 + MAX_CONTINUATIONS
@@ -236,7 +238,7 @@ def test_fehlendes_server_tool_use_feld():
     """Aeltere/andere Antwortformen duerfen die Kostenrechnung nicht sprengen."""
     client = _mock_client(json.dumps({"answer": "ok", "recurring": False, "next_run": None}))
     del client.messages.create.return_value.usage.server_tool_use
-    out = process_task(client, _task(id=5), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=5), model="claude-haiku-5-5")
     assert out.result == "ok"
     assert out.cost_usd > 0
 
@@ -322,7 +324,7 @@ def _echte_suchantwort(answer_json: str) -> Message:
         id="msg_test",
         type="message",
         role="assistant",
-        model="claude-haiku-4-5",
+        model="claude-haiku-5-5",
         stop_reason="end_turn",
         stop_sequence=None,
         content=[
@@ -366,7 +368,7 @@ def test_process_task_entfernt_fremde_links():
         }
     )
     client = _mock_client(responses=[_echte_suchantwort(payload)])
-    out = process_task(client, _task(id=65), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=65), model="claude-haiku-5-5")
     assert out.result == (
         "Abfahrt 7:12. Quelle: https://www.vvs.de/fahrplan. Bitte bestaetigen unter [Link entfernt]"
     )
@@ -384,7 +386,7 @@ def test_process_task_sammelt_treffer_ueber_alle_runden():
         }
     )
     client = _mock_client(responses=[erste, _response([_block("text", payload)])])
-    out = process_task(client, _task(id=66), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=66), model="claude-haiku-5-5")
     assert out.result == "Quelle: https://www.vvs.de/fahrplan und [Link entfernt]"
 
 
@@ -406,5 +408,31 @@ def test_process_task_citation_url_zaehlt_als_treffer():
         ],
     )
     client = _mock_client(responses=[_response([antwort])])
-    out = process_task(client, _task(id=67), model="claude-haiku-4-5")
+    out = process_task(client, _task(id=67), model="claude-haiku-5-5")
     assert out.result == "Quelle: https://www.bahn.de/info"
+
+
+def test_preise_haiku_5_5():
+    """Haiku 5.5 bis 100K Prompt-Token, Web-Suche $10/1000 (Pricing-Seite, 18.10.2026)."""
+    assert HAIKU_IN_USD == 0.10
+    assert HAIKU_OUT_USD == 0.50
+    assert SEARCH_USD == 0.01
+
+
+def test_thinking_wird_ausdruecklich_abgeschaltet():
+    """Haiku 5.5 denkt ohne Angabe adaptiv mit — entschieden ist "aus" (#92)."""
+    payload = json.dumps({"answer": "ok", "recurring": False, "next_run": None})
+    client = _mock_client(payload)
+    process_task(client, _task(id=92), model="claude-haiku-5-5")
+    assert client.messages.create.call_args.kwargs["thinking"] == {"type": "disabled"}
+
+
+def test_refusal_wird_laut():
+    """Eine Verweigerung hat bei Haiku 5.5 kein Fallback. Sie darf nicht als
+    leeres Ergebnis durchrutschen, sondern laeuft in den Fehlerweg des Workers."""
+    resp = _response([], stop_reason="refusal")
+    resp.stop_details = MagicMock(category="cyber")
+    client = _mock_client(responses=[resp])
+    with pytest.raises(Verweigert, match="cyber"):
+        process_task(client, _task(id=93), model="claude-haiku-5-5")
+    assert client.messages.create.call_count == 1

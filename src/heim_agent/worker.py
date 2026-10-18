@@ -176,7 +176,7 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    model = os.environ.get("WORKER_MODEL", "claude-haiku-4-5")
+    model = os.environ.get("WORKER_MODEL", "claude-haiku-5-5")
     budget = float(os.environ.get("WORKER_MONTHLY_BUDGET_USD", "9.0"))
     url = os.environ["TASKS_DATABASE_URL"]
     client = LazyClient()
