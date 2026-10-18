@@ -11,8 +11,11 @@ import anthropic
 
 log = logging.getLogger("processor")
 
-HAIKU_IN_USD = 1.00  # $/Mio. Input-Token  (claude-haiku-4-5)
-HAIKU_OUT_USD = 5.00  # $/Mio. Output-Token
+# Preise fuer claude-haiku-5-5 bei Prompts bis 100K Token; darueber gilt die
+# hoehere Stufe (0,50/2,50 $), die hier bewusst nicht eingerechnet ist.
+# Quelle: https://platform.claude.com/docs/en/about-claude/pricing (18.10.2026)
+HAIKU_IN_USD = 0.10  # $/Mio. Input-Token  (claude-haiku-5-5)
+HAIKU_OUT_USD = 0.50  # $/Mio. Output-Token (claude-haiku-5-5)
 SEARCH_USD = 0.01  # $ pro Web-Suche ($10/1000)
 
 # Obergrenze fuer pause_turn-Fortsetzungen, damit ein Modell, das nie fertig
@@ -68,6 +71,10 @@ LINK_ENTFERNT = "[Link entfernt]"
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>\"'`\[\]]+", re.IGNORECASE)
 # Satzzeichen direkt hinter einer URL gehoeren im Fliesstext nicht dazu.
 _URL_ENDE = ".,;:!?)'\""
+
+
+class Verweigert(RuntimeError):
+    """Das Modell hat die Aufgabe abgelehnt (stop_reason "refusal")."""
 
 
 @dataclass
@@ -197,8 +204,18 @@ def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) 
             # Haiku 4.5 unterstuetzt die _20260209-Variante mit dynamischer
             # Filterung nicht — hier ist die Basisvariante richtig.
             tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
+            # Haiku 5.5 denkt ohne Angabe adaptiv mit — entschieden ist "aus" (#92).
+            thinking={"type": "disabled"},
             messages=messages,
         )
+
+        # Bei einer Verweigerung gibt es kein serverseitiges Fallback und keine
+        # Antwort. Als Ausnahme landet sie im Fehlerweg des Workers (fail_task +
+        # Benachrichtigung) statt still als leeres Ergebnis.
+        if getattr(resp, "stop_reason", None) == "refusal":
+            details = getattr(resp, "stop_details", None)
+            kategorie = getattr(details, "category", None)
+            raise Verweigert(f"Modell hat die Aufgabe abgelehnt (Kategorie: {kategorie})")
 
         texts.extend(b.text for b in resp.content if b.type == "text")
         # Treffer aller Runden sammeln, auch aus pause_turn-Zwischenstaenden.
