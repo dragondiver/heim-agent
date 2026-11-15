@@ -14,7 +14,7 @@
 # einem Neustart sehen. Neustarts bleiben Supervised wie jeder Deploy.
 #
 # Aufruf vom Mac aus:  deploy/pi-env-push.sh <repo> [--ja]
-#   <repo>       heim-agent | sprachkurs | rundfunk | telefon-ai
+#   <repo>       heim-agent | sprachkurs | rundfunk | telefon-ai | kuechen-display
 #   --ja         ohne Rueckfrage schreiben
 #   QUELLE=…     andere Quelldatei statt ~/Development/<repo>/.env (Tests)
 #   ZIEL=…       anderes Ziel als host:pfad, z. B. raspi-agent.local:/tmp/x/.env (Tests)
@@ -32,8 +32,9 @@ case "$repo" in
   sprachkurs) host=raspi-agent.local; pfad='sprachkurs/.env'; dienste="sprachkurs-mcp" ;;
   rundfunk)   host=raspi-agent.local; pfad='rundfunk/.env';   dienste="rundfunk" ;;
   telefon-ai) host=telefon-ki.local;  pfad='telefon-ai/.env'; dienste="kitelefon" ;;
+  kuechen-display) host=kuechen-display.local; pfad='kuechen-display/.env'; dienste="kuechen-dienst" ;;
   *)
-    echo "Aufruf: $0 heim-agent|sprachkurs|rundfunk|telefon-ai [--ja]" >&2
+    echo "Aufruf: $0 heim-agent|sprachkurs|rundfunk|telefon-ai|kuechen-display [--ja]" >&2
     exit 2 ;;
 esac
 
