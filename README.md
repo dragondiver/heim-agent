@@ -108,7 +108,7 @@ Die einzige Quelle für die `.env`-Dateien ist 1Password: ein Environment
 im Repo als `.env` eingehängt, eine Named Pipe. Auf die Pis kommt es mit
 
 ```bash
-deploy/pi-env-push.sh heim-agent   # auch: sprachkurs, rundfunk, telefon-ai
+deploy/pi-env-push.sh heim-agent   # auch: sprachkurs, rundfunk, telefon-ai, kuechen-display
 ```
 
 Das Skript vergleicht pro Name über Prüfsummen und zeigt nur Namen, nie Werte.
