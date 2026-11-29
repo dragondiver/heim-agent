@@ -5,6 +5,7 @@ aufgefallen: der Connector mit 404, der stehende Worker, das Ergebnis, das
 nie ankam.
 """
 
+import json
 import urllib.error
 from typing import Any
 
@@ -169,6 +170,153 @@ def test_beide_mcp_connectoren_werden_unabhaengig_geprueft(
     monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
     marken = [m for m, _ in watchdog.pruefe(db)]
     assert marken == ["wd_mcp_sprachkurs"]
+
+
+# --- OAuth-Connectoren (#64) --------------------------------------------------
+
+ISSUER = "https://zitadel.example.test"
+HOST = "raspi.example.ts.net"
+
+
+class _Antwort:
+    def __init__(self, body: bytes = b"", status: int = 200):
+        self.status = status
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _oauth_fake(pfad, *, status=401, kopf=None, meta=None, meta_status=200):
+    """Server, der OAuth verlangt. Gibt (fake, aufgerufene URLs) zurueck."""
+    meta_url = f"https://{HOST}/.well-known/oauth-protected-resource{pfad}"
+    kopf = f'Bearer error="invalid_token", resource_metadata="{meta_url}"' if kopf is None else kopf
+    meta = {"resource": f"https://{HOST}{pfad}", "authorization_servers": [ISSUER + "/"]} | (
+        meta or {}
+    )
+    urls = []
+
+    def fake(req, timeout=None):
+        urls.append((req.get_method(), req.full_url, req.headers.get("Authorization")))
+        if req.full_url == f"https://{HOST}{pfad}":
+            if status == 200:
+                return _Antwort()
+            h = {"WWW-Authenticate": kopf} if kopf else {}
+            raise urllib.error.HTTPError(req.full_url, status, "x", h, None)
+        if req.full_url == meta_url:
+            if meta_status != 200:
+                raise urllib.error.HTTPError(req.full_url, meta_status, "x", {}, None)
+            return _Antwort(json.dumps(meta).encode())
+        raise AssertionError(f"unerwartete URL {req.full_url}")
+
+    return fake, urls
+
+
+@pytest.fixture
+def oauth_env(monkeypatch, kein_mcp):
+    monkeypatch.setenv("MCP_PUBLIC_HOST", HOST)
+    monkeypatch.setenv("OIDC_ISSUER", ISSUER)
+
+
+def test_oauth_connector_in_ordnung(db, monkeypatch, oauth_env):
+    _puls(db, 1)
+    fake, urls = _oauth_fake("/mcp")
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    assert watchdog.pruefe(db) == []
+    # ohne Token, und nie mit dem Secret-Pfad
+    assert all(auth is None for _, _, auth in urls)
+    assert [m for m, _, _ in urls] == ["POST", "GET"]
+
+
+@pytest.mark.parametrize(
+    "fehler, erwartet",
+    [
+        ({"status": 404}, "404"),
+        ({"status": 200}, "ohne Token"),
+        ({"kopf": 'Bearer realm="x"'}, "resource_metadata"),
+        ({"meta_status": 404}, "Metadaten: Antwort 404"),
+        ({"meta": {"authorization_servers": ["https://anderer.example.test"]}}, "Aussteller"),
+        ({"meta": {"authorization_servers": []}}, "Aussteller"),
+    ],
+)
+def test_oauth_connector_fehler(db, monkeypatch, oauth_env, fehler, erwartet):
+    _puls(db, 1)
+    fake, _ = _oauth_fake("/mcp", **fehler)
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    befunde = dict(watchdog.pruefe(db))
+    assert erwartet in befunde["wd_mcp"]
+    # im OAuth-Fall keine Hinweise mehr auf das Secret
+    assert "SECRET" not in befunde["wd_mcp"]
+    assert "geheim" not in befunde["wd_mcp"].lower()
+
+
+def test_oauth_connector_nicht_erreichbar(db, monkeypatch, oauth_env):
+    _puls(db, 1)
+
+    def fake(req, timeout=None):
+        raise urllib.error.URLError("kein Netz")
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    assert "nicht erreichbar" in dict(watchdog.pruefe(db))["wd_mcp"]
+
+
+def test_oauth_metadaten_auf_fremdem_host_werden_nicht_abgerufen(db, monkeypatch, oauth_env):
+    _puls(db, 1)
+    fake, urls = _oauth_fake("/mcp", kopf='Bearer resource_metadata="https://boese.example.test/x"')
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    assert "anderen Host" in dict(watchdog.pruefe(db))["wd_mcp"]
+    assert len(urls) == 1
+
+
+def test_oauth_ohne_issuer_ist_nicht_konfiguriert(db, monkeypatch, oauth_env):
+    """Host ohne Secret und ohne Aussteller: nichts zu pruefen, kein Alarm."""
+    _puls(db, 1)
+    monkeypatch.delenv("OIDC_ISSUER")
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
+    assert watchdog.pruefe(db) == []
+
+
+def test_sprachkurs_oauth_nutzt_den_oeffentlichen_pfad(db, monkeypatch, kein_mcp):
+    _puls(db, 1)
+    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
+    monkeypatch.setenv("OIDC_ISSUER", ISSUER)
+    fake, urls = _oauth_fake("/sprachkurs/mcp")
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    assert watchdog.pruefe(db) == []
+    assert urls[0][1] == f"https://{HOST}/sprachkurs/mcp"
+
+
+def test_sprachkurs_eigener_aussteller_hat_vorrang(db, monkeypatch, kein_mcp):
+    """Solange home-mcp noch im Secret-Modus laeuft, darf OIDC_ISSUER in
+    dessen .env nicht stehen. Der Waechter liest dann den eigenen Wert."""
+    _puls(db, 1)
+    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
+    monkeypatch.setenv("SPRACHKURS_MCP_OIDC_ISSUER", ISSUER)
+    monkeypatch.setenv("OIDC_ISSUER", "https://anderer.example.test")
+    fake, _ = _oauth_fake("/sprachkurs/mcp")
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    assert watchdog.pruefe(db) == []
+
+
+def test_secret_gesetzt_behaelt_die_alte_pruefung(db, monkeypatch, oauth_env):
+    """Mit Secret gilt die Pruefung auf den geheimen Pfad, auch wenn OIDC_ISSUER steht."""
+    _puls(db, 1)
+    monkeypatch.setenv("MCP_SECRET", "geheim123")
+    urls = []
+
+    def fake(req, timeout=None):
+        urls.append(req.full_url)
+        return _Antwort()
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    assert watchdog.pruefe(db) == []
+    assert urls == [f"https://{HOST}/geheim123/mcp"]
 
 
 # --- Liegengebliebenes ------------------------------------------------------

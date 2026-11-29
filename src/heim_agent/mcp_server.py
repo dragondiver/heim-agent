@@ -9,10 +9,13 @@ from typing import Literal, get_args
 import psycopg
 import uvicorn
 from dotenv import load_dotenv
+from mcp.server.auth.provider import TokenVerifier
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
 
-from heim_agent import db, queue
+from heim_agent import db, oidc, queue
 from heim_agent.notify import PERSONEN, ziel_erlaubt
 
 load_dotenv()
@@ -22,9 +25,8 @@ log = logging.getLogger("home-mcp")
 # Sekunden, die uvicorn beim Stopp auf offene Verbindungen wartet (#55).
 GRACEFUL_SHUTDOWN_S = 5
 
-# MCP-SDK 2.0: MCPServer ersetzt das frühere FastMCP; Host/Port/Pfad werden
-# nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
-mcp = MCPServer("agent-tasks")
+# Pfad des Connectors im OAuth-Modus. Der Funnel reicht ihn unveraendert durch.
+OAUTH_PFAD = "/mcp"
 
 # Ohne Zustellweg landet ein Ergebnis nur in der Datenbank. Deshalb ist das
 # Feld beim Anlegen Pflicht — und wer die Wahl nicht kennt, soll fragen
@@ -89,7 +91,6 @@ class SecretPfadFilter(logging.Filter):
         return True
 
 
-@mcp.tool()
 def add_task(
     description: str,
     deliver_via: Zustellweg,
@@ -169,7 +170,6 @@ def add_task(
     return f"Aufgabe #{task_id} angelegt."
 
 
-@mcp.tool()
 def list_tasks(status: str = "") -> str:
     """Agent-Tasks auflisten — was wartet, laeuft oder erledigt ist.
 
@@ -191,7 +191,6 @@ def list_tasks(status: str = "") -> str:
     )
 
 
-@mcp.tool()
 def claim_task() -> str:
     """Den naechsten faelligen Agent-Task uebernehmen, um ihn selbst zu bearbeiten.
 
@@ -223,7 +222,6 @@ def claim_task() -> str:
     )
 
 
-@mcp.tool()
 def complete_task(task_id: int, result: str, role_name: Figur = "") -> str:
     """Das Ergebnis eines Agent-Tasks zurueckschreiben und ihn abschliessen.
 
@@ -266,7 +264,6 @@ def complete_task(task_id: int, result: str, role_name: Figur = "") -> str:
     return f"Aufgabe #{task_id} abgeschlossen."
 
 
-@mcp.tool()
 def get_task_result(task_id: int) -> str:
     """Ergebnis und Status eines Agent-Tasks abrufen."""
     conn = _connect()
@@ -289,7 +286,6 @@ def get_task_result(task_id: int) -> str:
     )
 
 
-@mcp.tool()
 def cancel_task(task_id: int) -> str:
     """Einen Agent-Task abbrechen, der noch nicht gestartet ist."""
     conn = _connect()
@@ -304,13 +300,81 @@ def cancel_task(task_id: int) -> str:
     )
 
 
-def main() -> None:
-    secret = os.environ["MCP_SECRET"]
-    port = int(os.environ.get("MCP_PORT", "8765"))
+WERKZEUGE = (add_task, list_tasks, claim_task, complete_task, get_task_result, cancel_task)
+
+
+def server_bauen(
+    token_verifier: TokenVerifier | None = None, auth: AuthSettings | None = None
+) -> MCPServer:
+    """Ein MCPServer mit den Queue-Werkzeugen.
+
+    token_verifier und auth sind Konstruktor-Argumente des SDK und lassen sich
+    nicht nachtraeglich setzen. Die Werkzeuge sind deshalb einfache Funktionen
+    und werden hier registriert, einmal pro Server. Ohne Argumente entsteht
+    der Server fuer den Secret-Modus.
+    """
+    # MCP-SDK 2.0: MCPServer ersetzt das frühere FastMCP; Host/Port/Pfad werden
+    # nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
+    server = MCPServer("agent-tasks", token_verifier=token_verifier, auth=auth)
+    for werkzeug in WERKZEUGE:
+        server.add_tool(werkzeug)
+    return server
+
+
+# Der Server fuer den Secret-Modus und fuer die Tests (Werkzeuge, Beschreibungen).
+# Der OAuth-Server entsteht erst in main(), weil er Umgebungswerte braucht.
+mcp = server_bauen()
+
+
+def betriebsart(env: dict[str, str] | None = None) -> tuple[str, oidc.OidcConfig | None]:
+    """("oauth", Konfiguration) oder ("secret", None). Wirft SystemExit, wenn
+    der Start nicht moeglich ist, mit einer Meldung, die sagt warum."""
+    env = os.environ if env is None else env
+    try:
+        config = oidc.config_aus_env(env)
+    except oidc.OidcKonfigFehler as e:
+        raise SystemExit(f"home-mcp startet nicht: {e}") from e
+    secret = env.get("MCP_SECRET", "")
+    if config is not None:
+        if not env.get("MCP_PUBLIC_HOST", ""):
+            raise SystemExit(
+                "home-mcp startet nicht: OIDC_ISSUER ist gesetzt, MCP_PUBLIC_HOST fehlt. "
+                "Aus dem Host ergibt sich die Adresse, die claude.ai im Token-Verweis sieht."
+            )
+        if secret:
+            log.info(
+                "OIDC_ISSUER und MCP_SECRET sind gesetzt: OAuth gilt, das Secret wird ignoriert"
+            )
+        return "oauth", config
+    if not secret:
+        raise SystemExit(
+            "home-mcp startet nicht: weder OIDC_ISSUER (OAuth) noch MCP_SECRET (geheimer Pfad) "
+            "ist gesetzt. Einen von beiden in die .env eintragen, siehe docs/zitadel.md."
+        )
+    return "secret", None
+
+
+def oauth_server_bauen(config: oidc.OidcConfig, public_host: str) -> MCPServer:
+    """Der Server im OAuth-Modus. required_scopes bleibt ungesetzt: das
+    Zitadel-Token hat keinen scope, jede Anfrage waere sonst ein 403."""
+    return server_bauen(
+        token_verifier=oidc.OidcVerifier(config),
+        auth=AuthSettings(
+            issuer_url=config.issuer,
+            resource_server_url=f"https://{public_host}{OAUTH_PFAD}",
+            # Zitadel bindet das Token nicht an eine Resource-URL; die
+            # Audience (Projekt-ID) prueft der Verifier selbst.
+            validate_token_resource=False,
+        ),
+    )
+
+
+def app_bauen(
+    server: MCPServer, pfad: str, public_host: str, *, host: str = "127.0.0.1"
+) -> Starlette:
     # Der Funnel reicht den oeffentlichen Hostnamen im Host-Header durch.
     # Ohne ihn in allowed_hosts weist der DNS-Rebinding-Schutz jede Anfrage
     # von aussen mit 421 ab — lokal per 127.0.0.1 faellt das nicht auf.
-    public_host = os.environ.get("MCP_PUBLIC_HOST", "")
     erlaubt = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
     if public_host:
         erlaubt += [public_host, f"{public_host}:*"]
@@ -318,24 +382,43 @@ def main() -> None:
         allowed_hosts=erlaubt,
         allowed_origins=[f"https://{public_host}"] if public_host else [],
     )
+    return server.streamable_http_app(
+        streamable_http_path=pfad, transport_security=sicherheit, host=host
+    )
 
-    # Kein Stueck des Secrets ins Log — der geheime Pfad ist die einzige
-    # Zugangskontrolle, und Logs wandern leichter als gedacht (sprachkurs#24).
-    log.info(
-        "home-mcp lauscht auf 127.0.0.1:%s/<secret, %d Zeichen>/mcp (oeffentlich: %s)",
-        port,
-        len(secret),
-        public_host or "nur lokal",
-    )
-    # uvicorn protokolliert bei jedem Request die volle URL, Secret
-    # eingeschlossen (#44), also maskiert ein Filter auf dem Access-Logger.
-    logging.getLogger("uvicorn.access").addFilter(SecretPfadFilter(secret))
-    app = mcp.streamable_http_app(
+
+def main() -> None:
+    art, config = betriebsart()
+    port = int(os.environ.get("MCP_PORT", "8765"))
+    public_host = os.environ.get("MCP_PUBLIC_HOST", "")
+
+    if art == "oauth":
+        assert config is not None
+        log.info(
+            "home-mcp lauscht auf 127.0.0.1:%s%s, OAuth (Aussteller %s, oeffentlich: %s)",
+            port,
+            OAUTH_PFAD,
+            config.issuer,
+            public_host,
+        )
+        server = oauth_server_bauen(config, public_host)
+        app = app_bauen(server, OAUTH_PFAD, public_host)
+    else:
+        secret = os.environ["MCP_SECRET"]
+        # Kein Stueck des Secrets ins Log — der geheime Pfad ist die einzige
+        # Zugangskontrolle, und Logs wandern leichter als gedacht (sprachkurs#24).
+        log.info(
+            "home-mcp lauscht auf 127.0.0.1:%s/<secret, %d Zeichen>/mcp (oeffentlich: %s)",
+            port,
+            len(secret),
+            public_host or "nur lokal",
+        )
+        # uvicorn protokolliert bei jedem Request die volle URL, Secret
+        # eingeschlossen (#44), also maskiert ein Filter auf dem Access-Logger.
+        logging.getLogger("uvicorn.access").addFilter(SecretPfadFilter(secret))
+        server = mcp
         # Der geheime Pfad IST die Zugangskontrolle: ohne ihn 404.
-        streamable_http_path=f"/{secret}/mcp",
-        transport_security=sicherheit,
-        host="127.0.0.1",
-    )
+        app = app_bauen(server, f"/{secret}/mcp", public_host)
     # uvicorn selbst starten statt mcp.run(): das reicht keine uvicorn-Optionen
     # durch, und ohne timeout_graceful_shutdown wartet der Stopp auf offene
     # StreamableHTTP-Sitzungen von claude.ai — am 16.09.2026 64 s, in denen
@@ -345,7 +428,7 @@ def main() -> None:
         app,
         host="127.0.0.1",
         port=port,
-        log_level=mcp.settings.log_level.lower(),
+        log_level=server.settings.log_level.lower(),
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
     )
 

@@ -294,6 +294,7 @@ def test_main_startet_uvicorn_mit_kurzem_graceful_shutdown(monkeypatch):
     Stopp bis zu 90 s auf eine offene claude.ai-Sitzung (502 am Funnel)."""
     from heim_agent import mcp_server
 
+    monkeypatch.delenv("OIDC_ISSUER", raising=False)
     monkeypatch.setenv("MCP_SECRET", "s3cret")
     monkeypatch.setenv("MCP_PORT", "8999")
     aufrufe: list[dict] = []
