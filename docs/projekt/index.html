@@ -43,13 +43,13 @@
 <div class="spalte">
 <p class="etikett"><span lang="de">Entwurf · Stand 29. November 2026</span><span lang="en">Draft · 29 November 2026</span></p>
 <h1>Heim-Agent</h1>
-<p class="lead" lang="de">Der Heim-Agent nimmt Aufgaben vom KI-Telefon oder aus einer Claude-Oberfläche an. Claude bearbeitet die Aufgaben. Der Heim-Agent schickt das Ergebnis als Mail oder als Rückruf. Er besteht aus einem MCP-Server, einer Postgres-Tabelle und einem Worker auf einem Raspberry Pi.</p>
-<p class="lead" lang="en">The home agent receives tasks from the KI-Telefon or from a Claude client. Claude does the tasks. The home agent sends the result as an email or as a callback. It has an MCP server, a Postgres table and a worker on a Raspberry Pi.</p>
+<p class="lead" lang="de">Der Heim-Agent nimmt Aufgaben vom KI-Telefon, von Elektra oder aus einer Claude-Oberfläche an. Claude bearbeitet die Aufgaben. Der Heim-Agent schickt das Ergebnis als Mail, als Rückruf oder an Elektra. Elektra ist das Sprachgerät im Wohnzimmer. Der Heim-Agent besteht aus einem MCP-Server, einer Postgres-Tabelle und einem Worker auf einem Raspberry Pi.</p>
+<p class="lead" lang="en">The home agent receives tasks from the KI-Telefon, from Elektra or from a Claude client. Claude does the tasks. The home agent sends the result as an email, as a callback or to Elektra. Elektra is the voice device in the living room. The home agent has an MCP server, a Postgres table and a worker on a Raspberry Pi.</p>
 </div>
 
 <div class="zahlen" role="list">
 <div role="listitem"><b>6</b><span><span lang="de">MCP-Werkzeuge, alle für die Tabelle tasks</span><span lang="en">MCP tools, all for the tasks table</span></span></div>
-<div role="listitem"><b>3</b><span><span lang="de">Zustellwege: Mail, Rückruf, Sprachgerät</span><span lang="en">delivery paths: email, callback, voice device</span></span></div>
+<div role="listitem"><b>3</b><span><span lang="de">Zustellwege: Mail, Rückruf, Elektra</span><span lang="en">delivery paths: email, callback, Elektra</span></span></div>
 <div role="listitem"><b>60 s</b><span><span lang="de">Intervall des Workers</span><span lang="en">worker interval</span></span></div>
 <div role="listitem"><b>2</b><span><span lang="de">Konsumenten einer Tabelle</span><span lang="en">consumers of one table</span></span></div>
 </div>
@@ -78,6 +78,8 @@
 <p lang="en">Claude operates in claude.ai, in the apps for Mac and iPhone and in Claude Code. The subscription includes these Claude clients. The Pi gives tools to these Claude clients through an MCP server. The Pi also keeps the tasks in the tasks table and delivers the results. The first plan had a separate agent in the house. No one built this plan (see Rejected alternatives).</p>
 <p lang="de">Der MCP-Server hat sechs Werkzeuge, alle für die Tabelle tasks: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> und <code>cancel_task</code>. Der Server hat keine Shell und keinen Dateizugriff.</p>
 <p lang="en">The MCP server has six tools, all for the tasks table: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> and <code>cancel_task</code>. The server has no shell and no file access.</p>
+<p lang="de">Elektra holt beim Start die Werkzeuge des KI-Telefons über dessen Werkzeugdienst. Dazu gehört <code>delegate_task</code>. Das KI-Telefon legt die Aufgabe von Elektra in der Tabelle tasks an.</p>
+<p lang="en">At start, Elektra gets the tools of the KI-Telefon through its tool service. This includes <code>delegate_task</code>. The KI-Telefon creates the task from Elektra in the tasks table.</p>
 <div class="zwei">
 <div>
 <p class="etikett"><span lang="de">Interaktiv</span><span lang="en">Interactive</span></p>
@@ -97,7 +99,7 @@
 </div>
 
 <figure class="bild breit">
-<div class="quer" tabindex="0"><svg viewBox="0 0 480 572" role="img" aria-label="Aufbau: Claude und das KI-Telefon legen Aufgaben in eine Postgres-Tabelle. Der Worker startet die Routine und stellt zu. Der Wächter überwacht das System." data-aria-de="Aufbau: Claude und das KI-Telefon legen Aufgaben in eine Postgres-Tabelle. Der Worker startet die Routine und stellt zu. Der Wächter überwacht das System." data-aria-en="Architecture: Claude and the KI-Telefon put tasks in a Postgres table. The worker starts the routine and delivers. The watchdog monitors the system." xmlns="http://www.w3.org/2000/svg">
+<div class="quer" tabindex="0"><svg viewBox="0 0 520 650" role="img" aria-label="Aufbau: Claude, das KI-Telefon und Elektra legen Aufgaben in eine Postgres-Tabelle. Elektra nutzt dazu den Werkzeugdienst des KI-Telefons. Der Worker startet die Routine und stellt zu. Der Wächter überwacht das System. Das Küchen-Display ist geplant." data-aria-de="Aufbau: Claude, das KI-Telefon und Elektra legen Aufgaben in eine Postgres-Tabelle. Elektra nutzt dazu den Werkzeugdienst des KI-Telefons. Der Worker startet die Routine und stellt zu. Der Wächter überwacht das System. Das Küchen-Display ist geplant." data-aria-en="Architecture: Claude, the KI-Telefon and Elektra put tasks in a Postgres table. Elektra uses the tool service of the KI-Telefon for this. The worker starts the routine and delivers. The watchdog monitors the system. The Küchen-Display is planned." xmlns="http://www.w3.org/2000/svg">
 <rect x="60" y="14" width="180" height="62" rx="2" class="k gelb"/>
 <text x="150" y="40" class="s auf-gelb" text-anchor="middle" lang="de">Claude</text>
 <text x="150" y="40" class="s auf-gelb" text-anchor="middle" lang="en">Claude</text>
@@ -131,21 +133,26 @@
 <text x="375" y="416" class="m" text-anchor="middle" lang="de">Timer, alle 10 min</text>
 <text x="375" y="416" class="m" text-anchor="middle" lang="en">timer, every 10 min</text>
 <text x="452" y="386" class="m" text-anchor="end">Pi</text>
-<rect x="60" y="498" width="130" height="56" rx="2" class="k "/>
-<text x="125" y="522" class="s" text-anchor="middle" lang="de">Sprachgerät</text>
-<text x="125" y="522" class="s" text-anchor="middle" lang="en">Voice device</text>
-<text x="125" y="541" class="m" text-anchor="middle" lang="de">Kuvert</text>
-<text x="125" y="541" class="m" text-anchor="middle" lang="en">envelope</text>
-<rect x="205" y="498" width="130" height="56" rx="2" class="k "/>
-<text x="270" y="522" class="s" text-anchor="middle" lang="de">Rückruf</text>
-<text x="270" y="522" class="s" text-anchor="middle" lang="en">Callback</text>
-<text x="270" y="541" class="m" text-anchor="middle" lang="de">Telefon klingelt</text>
-<text x="270" y="541" class="m" text-anchor="middle" lang="en">phone rings</text>
-<rect x="360" y="498" width="100" height="56" rx="2" class="k "/>
-<text x="410" y="522" class="s" text-anchor="middle" lang="de">Mail</text>
-<text x="410" y="522" class="s" text-anchor="middle" lang="en">Email</text>
-<text x="410" y="541" class="m" text-anchor="middle" lang="de">Resend</text>
-<text x="410" y="541" class="m" text-anchor="middle" lang="en">Resend</text>
+<rect x="60" y="498" width="130" height="60" rx="2" class="k "/>
+<text x="125" y="521" class="s" text-anchor="middle" lang="de">Rückruf</text>
+<text x="125" y="521" class="s" text-anchor="middle" lang="en">Callback</text>
+<text x="125" y="541" class="m" text-anchor="middle" lang="de">Telefon klingelt</text>
+<text x="125" y="541" class="m" text-anchor="middle" lang="en">phone rings</text>
+<rect x="205" y="498" width="130" height="60" rx="2" class="k "/>
+<text x="270" y="521" class="s" text-anchor="middle" lang="de">Mail</text>
+<text x="270" y="521" class="s" text-anchor="middle" lang="en">Email</text>
+<text x="270" y="541" class="m" text-anchor="middle" lang="de">Resend</text>
+<text x="270" y="541" class="m" text-anchor="middle" lang="en">Resend</text>
+<rect x="350" y="498" width="120" height="60" rx="2" class="k "/>
+<text x="410" y="519" class="s" text-anchor="middle" lang="de">Elektra</text>
+<text x="410" y="519" class="s" text-anchor="middle" lang="en">Elektra</text>
+<text x="410" y="536" class="m" text-anchor="middle" lang="de"><tspan x="410" dy="0">Kuvert,</tspan><tspan x="410" dy="16">Tipp liest vor</tspan></text>
+<text x="410" y="536" class="m" text-anchor="middle" lang="en"><tspan x="410" dy="0">envelope,</tspan><tspan x="410" dy="16">tap reads aloud</tspan></text>
+<rect x="205" y="590" width="265" height="46" rx="2" class="k leer"/>
+<text x="337" y="610" class="s" text-anchor="middle" lang="de">Küchen-Display (geplant)</text>
+<text x="337" y="610" class="s" text-anchor="middle" lang="en">Küchen-Display (planned)</text>
+<text x="337" y="627" class="m" text-anchor="middle" lang="de">kuechen-display#14</text>
+<text x="337" y="627" class="m" text-anchor="middle" lang="en">kuechen-display#14</text>
 <path d="M150 76 V128" class="p "/>
 <text x="160" y="108" class="m" text-anchor="start" lang="de">Connector, HTTPS</text>
 <text x="160" y="108" class="m" text-anchor="start" lang="en">connector, HTTPS</text>
@@ -163,15 +170,18 @@
 <text x="385" y="345" class="m" text-anchor="start" lang="en">checks</text>
 <path d="M150 432 V464 H125 V496" class="p "/>
 <path d="M150 432 V464 H270 V496" class="p "/>
-<path d="M150 432 V464 H395 V496" class="p "/>
+<path d="M150 432 V464 H410 V496" class="p "/>
 <path d="M60 401 H38 V45 H58" class="p "/>
 <text x="24" y="225" class="m" text-anchor="middle" lang="de" transform="rotate(-90 24 225)">Routine starten</text>
 <text x="24" y="225" class="m" text-anchor="middle" lang="en" transform="rotate(-90 24 225)">start the routine</text>
-<path d="M452 432 V496" class="p rot"/>
-<text x="446" y="478" class="m rot" text-anchor="end" lang="de">Meldung</text>
-<text x="446" y="478" class="m rot" text-anchor="end" lang="en">alert</text>
+<path d="M320 432 V496" class="p rot"/>
+<text x="328" y="486" class="m rot" text-anchor="start" lang="de">Meldung</text>
+<text x="328" y="486" class="m rot" text-anchor="start" lang="en">alert</text>
+<path d="M470 528 H494 V45 H462" class="p "/>
+<text x="508" y="290" class="m" text-anchor="middle" lang="de" transform="rotate(-90 508 290)">Werkzeugdienst</text>
+<text x="508" y="290" class="m" text-anchor="middle" lang="en" transform="rotate(-90 508 290)">tool service</text>
 </svg></div>
-<figcaption><span lang="de">Aufbau. Boxen mit „Pi“ laufen als systemd-Dienste auf dem Raspberry Pi. Die Tabelle liegt in einem gehosteten Postgres.</span><span lang="en">Architecture. Boxes marked “Pi” run as systemd services on the Raspberry Pi. The table is in a hosted Postgres.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
+<figcaption><span lang="de">Aufbau. Boxen mit „Pi“ laufen als systemd-Dienste auf dem Raspberry Pi. Die Tabelle liegt in einem gehosteten Postgres. Der gestrichelte Kasten ist geplant.</span><span lang="en">Architecture. Boxes marked “Pi” run as systemd services on the Raspberry Pi. The table is in a hosted Postgres. The dashed box is planned.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 
 <div class="spalte">
@@ -185,6 +195,9 @@
 </tbody></table></div>
 <p lang="de">Der Code nutzt psycopg, das MCP-SDK, das Anthropic-SDK und markdown-it-py. Zusammen sind es 13 Module und 2675 Zeilen Python unter <code>src/</code>.</p>
 <p lang="en">The code uses psycopg, the MCP SDK, the Anthropic SDK and markdown-it-py. Together they are 13 modules and 2675 lines of Python under <code>src/</code>.</p>
+<h3><span lang="de">Küchen-Display (geplant)</span><span lang="en">Küchen-Display (planned)</span></h3>
+<p lang="de">Das Küchen-Display ist als Ausgabekanal geplant. Es soll Meldungen des Heim-Agenten zeigen, zum Beispiel als Hinweis auf dem Ruhebildschirm (<a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). Offen ist die Regel aus rundfunk#69: Wann meldet Elektra, wann das Küchen-Display, wann die Anlage? Die rundfunk-Bridge hat im Code schon eine Leitung für das Küchen-Display (rundfunk#128, offen). Sie schickt ihm die Symbole für Nachrichten. Die Bildschirmseite des Küchen-Displays hat dafür noch keine Anzeige.</p>
+<p lang="en">The Küchen-Display is planned as an output channel. It is to show messages of the home agent, for example as a note on the idle screen (<a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). One rule is open, from rundfunk#69: when Elektra reports, when the Küchen-Display reports, and when the audio system reports. The rundfunk bridge already has a connection for the Küchen-Display in its code (rundfunk#128, open). It sends the display the symbols for messages. The screen page of the Küchen-Display has no view for them yet.</p>
 </div>
 </section>
 <section id="queue">
@@ -272,7 +285,7 @@ RETURNING *;</code></pre>
 <button type="button" data-weg="email" aria-pressed="false">email</button>
 </div>
 <figure class="bild">
-<div class="quer" tabindex="0"><svg viewBox="0 0 480 520" role="img" aria-label="Fünf Schritte einer Aufgabe, danach drei Zustellwege. Nach drei Fehlversuchen schicken Rückruf und Sprachgerät eine Mail." data-aria-de="Fünf Schritte einer Aufgabe, danach drei Zustellwege. Nach drei Fehlversuchen schicken Rückruf und Sprachgerät eine Mail." data-aria-en="Five steps of a task, then three delivery paths. After three failed attempts, callback and voice device send an email." xmlns="http://www.w3.org/2000/svg">
+<div class="quer" tabindex="0"><svg viewBox="0 0 480 520" role="img" aria-label="Fünf Schritte einer Aufgabe, danach drei Zustellwege. Nach drei Fehlversuchen schicken Rückruf und Elektra eine Mail." data-aria-de="Fünf Schritte einer Aufgabe, danach drei Zustellwege. Nach drei Fehlversuchen schicken Rückruf und Elektra eine Mail." data-aria-en="Five steps of a task, then three delivery paths. After three failed attempts, callback and Elektra send an email." xmlns="http://www.w3.org/2000/svg">
 <rect x="130" y="10" width="220" height="48" rx="2" class="k "/>
 <text x="240" y="31" class="s" text-anchor="middle" lang="de">Aufgabe anlegen</text>
 <text x="240" y="31" class="s" text-anchor="middle" lang="en">Create the task</text>
@@ -332,8 +345,8 @@ RETURNING *;</code></pre>
 <text x="76" y="424" class="m" text-anchor="middle" lang="en"><tspan x="76" dy="0">rings,</tspan><tspan x="76" dy="16">reads aloud</tspan></text>
 </g>
 <g data-w="elektra"><rect x="170" y="380" width="140" height="70" rx="2" class="k "/>
-<text x="240" y="404" class="s" text-anchor="middle" lang="de">Sprachgerät</text>
-<text x="240" y="404" class="s" text-anchor="middle" lang="en">Voice device</text>
+<text x="240" y="404" class="s" text-anchor="middle" lang="de">Elektra</text>
+<text x="240" y="404" class="s" text-anchor="middle" lang="en">Elektra</text>
 <text x="240" y="424" class="m" text-anchor="middle" lang="de"><tspan x="240" dy="0">Kuvert, Tipp</tspan><tspan x="240" dy="16">liest vor</tspan></text>
 <text x="240" y="424" class="m" text-anchor="middle" lang="en"><tspan x="240" dy="0">envelope, tap</tspan><tspan x="240" dy="16">reads aloud</tspan></text>
 </g>
@@ -353,7 +366,7 @@ RETURNING *;</code></pre>
 <div class="rolle" tabindex="0"><table class="tab breit"><thead><tr><th><span lang="de">deliver_via</span><span lang="en">deliver_via</span></th><th><span lang="de">Wohin</span><span lang="en">Where to</span></th><th><span lang="de">Versuche</span><span lang="en">Attempts</span></th><th><span lang="de">Danach</span><span lang="en">Then</span></th></tr></thead><tbody>
 <tr data-w="email"><td><code>email</code></td><td><span lang="de">Mail über Resend, als HTML aus dem Markdown-Ergebnis und als Text</span><span lang="en">email through Resend, as HTML from the Markdown result and as plain text</span></td><td><span lang="de">3</span><span lang="en">3</span></td><td><span lang="de">Das Ergebnis bleibt als nicht zugestellt sichtbar. Der Wächter meldet es.</span><span lang="en">The result stays visible as not delivered. The watchdog reports it.</span></td></tr>
 <tr data-w="callback"><td><code>callback</code></td><td><span lang="de">POST an das KI-Telefon. Das Telefon klingelt und liest das Ergebnis vor.</span><span lang="en">POST to the KI-Telefon. The phone rings and reads the result aloud.</span></td><td><span lang="de">3: sofort, dann nach 2 und nach weiteren 5 Minuten</span><span lang="en">3: at once, then after 2 minutes, then after 5 more minutes</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
-<tr data-w="elektra"><td><code>elektra</code></td><td><span lang="de">POST an das Sprachgerät. Das Display zeigt ein Kuvert. Ab 600 Zeichen geht der volle Text zusätzlich per Mail.</span><span lang="en">POST to the voice device. Its display shows an envelope. From 600 characters, the worker also sends the full text by email.</span></td><td><span lang="de">3</span><span lang="en">3</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
+<tr data-w="elektra"><td><code>elektra</code></td><td><span lang="de">POST an Elektra (<code>/rundfunk/nachricht</code> der rundfunk-Bridge). Elektra zeigt ein Kuvert. Ein Tipp darauf lässt Elektra die älteste Nachricht vorlesen. Ab 600 Zeichen geht der volle Text zusätzlich per Mail.</span><span lang="en">POST to Elektra (<code>/rundfunk/nachricht</code> of the rundfunk bridge). Elektra shows an envelope. A tap on it makes Elektra read aloud the oldest message. From 600 characters, the worker also sends the full text by email.</span></td><td><span lang="de">3</span><span lang="en">3</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
 </tbody></table></div>
 </div>
 <h3><span lang="de">Wann ein Rückruf als zugestellt gilt</span><span lang="en">When a callback counts as delivered</span></h3>
