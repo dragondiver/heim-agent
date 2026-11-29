@@ -173,6 +173,22 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
     antwortet, loest eine Folgeaufgabe zur selben Sache aus; wer sie nie
     bekommen hat, kann es nicht.
     """
+    ziel = task["deliver_to"] or ""
+    if "@" in ziel and not notify.ziel_erlaubt(ziel):
+        # Alte Zeile oder ein anderer Schreiber (ki-telefon schreibt direkt in
+        # die Tabelle): Die fremde Adresse kommt nie bis Resend. Das Ergebnis
+        # geht an die Standardadresse, der Hinweis sagt warum.
+        log.warning(
+            "#%s: Empfaenger (Domain %s) nicht erlaubt — Mail geht an NOTIFY_EMAIL",
+            task["id"],
+            ziel.rpartition("@")[2].strip() or "?",
+        )
+        hinweis = (
+            "Hinweis: Gewuenscht war ein anderer Empfaenger. Er steht nicht in "
+            "NOTIFY_ERLAUBTE_ADRESSEN, deshalb kommt das Ergebnis an die Standardadresse."
+            + (f"\n\n{hinweis}" if hinweis else "")
+        )
+        ziel = ""
     kopfzeile = f"{hinweis}\n\n" if hinweis else ""
     token = antwort.token_erzeugen(conn, task["id"])
     ruecklauf = os.environ.get("NOTIFY_REPLY_TO") or os.environ.get("IMAP_USER", "")
@@ -212,7 +228,7 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
     return notify.send(
         betreff,
         text,
-        an=task["deliver_to"] or "",
+        an=ziel,
         antwort_an=ruecklauf,
         praefix=praefix,
         html=mailformat.html(auszeichnung),

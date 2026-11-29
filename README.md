@@ -41,6 +41,16 @@ uv run ruff check . && uv run ruff format --check .
 Die Tests brauchen `TASKS_TEST_DATABASE_URL` in der `.env` — eine eigene
 Test-Datenbank, nie die echte Queue.
 
+## Wer Mails bekommt
+
+Ergebnis-Mails gehen nur an die Namen `florian` und `karin` (Adressen aus
+`NOTIFY_EMAIL_FLORIAN` und `NOTIFY_EMAIL_KARIN`) und an Adressen aus
+`NOTIFY_ERLAUBTE_ADRESSEN` (kommagetrennt, leer heißt keine). `add_task`
+lehnt jede andere Adresse ab. Steht sie trotzdem in der Queue, etwa weil
+ki-telefon sie direkt eingetragen hat, geht die Mail an `NOTIFY_EMAIL` und
+sagt dort, dass ein anderer Empfänger gewünscht war. Die Prüfung steht an
+einer Stelle, `notify.ziel_erlaubt`.
+
 ## Zwei Routinen, eine Queue
 
 Seit der Sprachkurs-Auswertung dazukam, teilen sich zwei unabhängige

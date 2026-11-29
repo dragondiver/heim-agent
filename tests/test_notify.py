@@ -145,3 +145,44 @@ def test_html_teil_geht_mit(monkeypatch):
     assert gesendet["body"]["text"] == "Text"
     notify.send("Betreff", "Text")
     assert "html" not in gesendet["body"]
+
+
+def _resend_env(monkeypatch, aufrufe):
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("NOTIFY_EMAIL", "florian@example.com")
+    monkeypatch.setenv("NOTIFY_FROM", "Heim-Agent <a@b.de>")
+    monkeypatch.setattr(
+        notify.urllib.request,
+        "urlopen",
+        lambda req, timeout=None: aufrufe.append(json.loads(req.data)) or FakeAntwort(),
+    )
+
+
+def test_fremde_adresse_erreicht_resend_nie(monkeypatch, caplog):
+    aufrufe = []
+    _resend_env(monkeypatch, aufrufe)
+    monkeypatch.delenv("NOTIFY_ERLAUBTE_ADRESSEN", raising=False)
+    assert notify.send("x", "y", an="fremd@example.org") is False
+    assert aufrufe == []
+    assert "fremd@example.org" not in caplog.text
+
+
+def test_gelistete_adresse_geht_an_resend(monkeypatch):
+    aufrufe = []
+    _resend_env(monkeypatch, aufrufe)
+    monkeypatch.setenv("NOTIFY_ERLAUBTE_ADRESSEN", "a@example.org, B@Example.org")
+    assert notify.send("x", "y", an="b@example.org") is True
+    assert aufrufe[0]["to"] == ["b@example.org"]
+
+
+def test_ziel_erlaubt(monkeypatch):
+    monkeypatch.setenv("NOTIFY_ERLAUBTE_ADRESSEN", " a@example.org ,B@example.org,")
+    assert notify.ziel_erlaubt("Florian")
+    assert notify.ziel_erlaubt("karin")
+    assert notify.ziel_erlaubt(" A@EXAMPLE.org")
+    assert not notify.ziel_erlaubt("")
+    assert not notify.ziel_erlaubt("otto")
+    assert not notify.ziel_erlaubt("c@example.org")
+    assert not notify.ziel_erlaubt("a@example.org, c@example.org")
+    monkeypatch.delenv("NOTIFY_ERLAUBTE_ADRESSEN")
+    assert not notify.ziel_erlaubt("a@example.org")

@@ -13,6 +13,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from heim_agent import db, queue
+from heim_agent.notify import PERSONEN, ziel_erlaubt
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -35,12 +36,6 @@ ZUSTELLWEGE = {"email", "callback", "elektra"}
 # Fliesstext in der Beschreibung — Konvention wird zu Validierung.
 Zustellweg = Literal["email", "callback", "elektra"]
 Aufgabenart = Literal["research", "reminder", "booking", "other"]
-
-# Wer im Haus Post bekommen kann. Die Adressen stehen in der .env
-# (NOTIFY_EMAIL_FLORIAN, NOTIFY_EMAIL_KARIN) — hier stehen nur die Namen,
-# damit keine Mailadresse in einer Werkzeugbeschreibung landet und von dort
-# irgendwann in einer Antwort auftaucht.
-PERSONEN = {"florian", "karin"}
 
 # Die Figuren aus telefon-ai (roles.py). Doppelt gefuehrt, weil die beiden
 # Repos nichts voneinander wissen — dafuer weist der Server einen Tippfehler
@@ -113,8 +108,8 @@ def add_task(
     unbeaufsichtigt bearbeitet; wer dann nicht weiss, wohin die Antwort soll,
     legt sie in der Datenbank ab, wo sie niemand liest.
 
-    deliver_to: WER es bekommt. Bei deliver_via="email" Pflicht: "florian",
-    "karin" oder eine Mailadresse. FRAG NACH, wenn es nicht aus dem Gespraech
+    deliver_to: WER es bekommt. Bei deliver_via="email" Pflicht: "florian"
+    oder "karin". Andere Mailadressen werden abgelehnt. FRAG NACH, wenn es nicht aus dem Gespraech
     hervorgeht. Bei "callback" bleibt es leer — es klingelt das Telefon im
     Flur, das steht niemandem einzeln zu.
 
@@ -135,13 +130,18 @@ def add_task(
         if not ziel:
             return (
                 "Fuer eine Mail fehlt der Empfaenger — nichts angelegt. "
-                f"Moeglich: {', '.join(sorted(PERSONEN))} oder eine "
-                "Mailadresse. Frag nach, an wen es gehen soll."
+                f"Moeglich: {', '.join(sorted(PERSONEN))}. "
+                "Frag nach, an wen es gehen soll."
             )
-        if "@" not in ziel and ziel.lower() not in PERSONEN:
+        if not ziel_erlaubt(ziel):
+            if "@" in ziel:
+                return (
+                    "Diese Mailadresse ist nicht freigegeben — nichts angelegt. "
+                    f"Moeglich: {', '.join(sorted(PERSONEN))}."
+                )
             return (
                 f"'{ziel}' kenne ich nicht — nichts angelegt. Moeglich: "
-                f"{', '.join(sorted(PERSONEN))} oder eine Mailadresse."
+                f"{', '.join(sorted(PERSONEN))}."
             )
         ziel = ziel if "@" in ziel else ziel.lower()
     else:

@@ -519,3 +519,38 @@ def test_vorlesen_bekommt_klartext_statt_markdown(db, monkeypatch, mails):
     queue.complete_task(db, task_id, "## Wetter\n\n**Sonnig**, 18 Grad.")
     deliver.deliver_pending(db)
     assert gesendet["body"]["result"] == "Wetter\n\nSonnig, 18 Grad."
+
+
+def test_fremde_adresse_geht_an_die_standardadresse(db, monkeypatch, caplog):
+    """Alte Zeile oder anderer Schreiber: die fremde Adresse erreicht nie den Versand."""
+    monkeypatch.delenv("NOTIFY_ERLAUBTE_ADRESSEN", raising=False)
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
+        gesehen.update(an=an, body=body, html=html)
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    _fertig(db, deliver_to="fremd@example.org")
+    with caplog.at_level("WARNING"):
+        assert deliver.deliver_pending(db) == 1
+    assert gesehen["an"] == ""
+    assert "anderer Empfaenger" in gesehen["body"]
+    assert "fremd@example.org" not in gesehen["body"] + gesehen["html"]
+    assert "fremd@example.org" not in caplog.text
+    assert "nicht erlaubt" in caplog.text
+
+
+def test_gelistete_adresse_geht_durch(db, monkeypatch):
+    monkeypatch.setenv("NOTIFY_ERLAUBTE_ADRESSEN", "Anna@Example.com")
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
+        gesehen.update(an=an, body=body)
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    _fertig(db, deliver_to="anna@example.com")
+    assert deliver.deliver_pending(db) == 1
+    assert gesehen["an"] == "anna@example.com"
+    assert "anderer Empfaenger" not in gesehen["body"]
