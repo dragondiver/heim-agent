@@ -78,8 +78,8 @@
 <p lang="en">Claude operates in claude.ai, in the apps for Mac and iPhone and in Claude Code. The subscription includes these Claude clients. The Pi gives tools to these Claude clients through an MCP server. The Pi also keeps the tasks in the tasks table and delivers the results. The first plan had a separate agent in the house. No one built this plan (see Rejected alternatives).</p>
 <p lang="de">Der MCP-Server hat sechs Werkzeuge, alle für die Tabelle tasks: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> und <code>cancel_task</code>. Der Server hat keine Shell und keinen Dateizugriff.</p>
 <p lang="en">The MCP server has six tools, all for the tasks table: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> and <code>cancel_task</code>. The server has no shell and no file access.</p>
-<p lang="de">Elektra holt beim Start die Werkzeuge des KI-Telefons über dessen Werkzeugdienst. Dazu gehört <code>delegate_task</code>. Das KI-Telefon legt die Aufgabe von Elektra in der Tabelle tasks an.</p>
-<p lang="en">At start, Elektra gets the tools of the KI-Telefon through its tool service. This includes <code>delegate_task</code>. The KI-Telefon creates the task from Elektra in the tasks table.</p>
+<p lang="de">Die rundfunk-Bridge verbindet Elektra mit OpenAI GPT-Live und Home Assistant. Wenn Elektra startet, holt sie die Werkzeuge des KI-Telefons von dessen Werkzeugdienst. Dazu gehört <code>delegate_task</code>. Das KI-Telefon legt die Aufgabe von Elektra in der Tabelle tasks an.</p>
+<p lang="en">The rundfunk bridge connects Elektra to OpenAI GPT-Live and Home Assistant. When Elektra starts, it gets the tools of the KI-Telefon from the tool service of the KI-Telefon. This includes <code>delegate_task</code>. The KI-Telefon creates the task from Elektra in the tasks table.</p>
 <div class="zwei">
 <div>
 <p class="etikett"><span lang="de">Interaktiv</span><span lang="en">Interactive</span></p>
@@ -149,10 +149,8 @@
 <text x="410" y="536" class="m" text-anchor="middle" lang="de"><tspan x="410" dy="0">Kuvert,</tspan><tspan x="410" dy="16">Tipp liest vor</tspan></text>
 <text x="410" y="536" class="m" text-anchor="middle" lang="en"><tspan x="410" dy="0">envelope,</tspan><tspan x="410" dy="16">tap reads aloud</tspan></text>
 <rect x="205" y="590" width="265" height="46" rx="2" class="k leer"/>
-<text x="337" y="610" class="s" text-anchor="middle" lang="de">Küchen-Display (geplant)</text>
-<text x="337" y="610" class="s" text-anchor="middle" lang="en">Küchen-Display (planned)</text>
-<text x="337" y="627" class="m" text-anchor="middle" lang="de">kuechen-display#14</text>
-<text x="337" y="627" class="m" text-anchor="middle" lang="en">kuechen-display#14</text>
+<text x="337" y="618" class="s" text-anchor="middle" lang="de">Küchen-Display (geplant)</text>
+<text x="337" y="618" class="s" text-anchor="middle" lang="en">Küchen-Display (planned)</text>
 <path d="M150 76 V128" class="p "/>
 <text x="160" y="108" class="m" text-anchor="start" lang="de">Connector, HTTPS</text>
 <text x="160" y="108" class="m" text-anchor="start" lang="en">connector, HTTPS</text>
@@ -196,8 +194,10 @@
 <p lang="de">Der Code nutzt psycopg, das MCP-SDK, das Anthropic-SDK und markdown-it-py. Zusammen sind es 13 Module und 2675 Zeilen Python unter <code>src/</code>.</p>
 <p lang="en">The code uses psycopg, the MCP SDK, the Anthropic SDK and markdown-it-py. Together they are 13 modules and 2675 lines of Python under <code>src/</code>.</p>
 <h3><span lang="de">Küchen-Display (geplant)</span><span lang="en">Küchen-Display (planned)</span></h3>
-<p lang="de">Das Küchen-Display ist als Ausgabekanal geplant. Es soll Meldungen des Heim-Agenten zeigen, zum Beispiel als Hinweis auf dem Ruhebildschirm (<a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). Offen ist die Regel aus rundfunk#69: Wann meldet Elektra, wann das Küchen-Display, wann die Anlage? Die rundfunk-Bridge hat im Code schon eine Leitung für das Küchen-Display (rundfunk#128, offen). Sie schickt ihm die Symbole für Nachrichten. Die Bildschirmseite des Küchen-Displays hat dafür noch keine Anzeige.</p>
-<p lang="en">The Küchen-Display is planned as an output channel. It is to show messages of the home agent, for example as a note on the idle screen (<a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). One rule is open, from rundfunk#69: when Elektra reports, when the Küchen-Display reports, and when the audio system reports. The rundfunk bridge already has a connection for the Küchen-Display in its code (rundfunk#128, open). It sends the display the symbols for messages. The screen page of the Küchen-Display has no view for them yet.</p>
+<p lang="de">Das Küchen-Display soll Nachrichten des Heim-Agenten ausgeben (geplant, <a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). Wie es sie ausgibt, ist noch nicht entschieden. Das Issue nennt als Beispiele einen Hinweis auf dem Ruhebildschirm, eine Status-LED und einen kurzen Ton. Offen ist auch die Regel, wann Elektra, wann das Küchen-Display und wann die Musikanlage ausgibt.</p>
+<p lang="en">The Küchen-Display will show messages of the home agent (planned, <a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). How it shows them is not decided. The issue gives examples: a note on the idle screen, a status LED and a short tone. A rule is also open for when Elektra, the Küchen-Display or the audio system shows or plays a message.</p>
+<p lang="de">Das Küchen-Display ist schon als Gerät der rundfunk-Bridge eingetragen (seit 8. November 2026 laut Konfiguration im Repository). Die Bridge schickt ihm die Symbole Kuvert und Glocke. Die Kiosk-Seite des Küchen-Displays zeigt diese Symbole noch nicht.</p>
+<p lang="en">The Küchen-Display already has an entry as a device of the rundfunk bridge (since 8 November 2026, per the configuration in its repository). The bridge sends it the symbols envelope and bell. The kiosk page of the Küchen-Display does not show these symbols yet.</p>
 </div>
 </section>
 <section id="queue">
