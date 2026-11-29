@@ -31,8 +31,7 @@
 <li><a href="#antwort"><span><span lang="de">Antwort</span><span lang="en">Reply</span></span><span class="nr mono">05</span></a></li>
 <li><a href="#waechter"><span><span lang="de">Wächter</span><span lang="en">Watchdog</span></span><span class="nr mono">06</span></a></li>
 <li><a href="#verworfen"><span><span lang="de">Verworfen</span><span lang="en">Rejected</span></span><span class="nr mono">07</span></a></li>
-<li><a href="#schutz"><span><span lang="de">Schutz</span><span lang="en">Security</span></span><span class="nr mono">08</span></a></li>
-<li><a href="#mitnehmen"><span><span lang="de">Hinweise</span><span lang="en">Notes</span></span><span class="nr mono">09</span></a></li>
+<li><a href="#schutz"><span><span lang="de">Sicherheit</span><span lang="en">Security</span></span><span class="nr mono">08</span></a></li>
 </ol>
 </nav>
 <button class="sprachwahl" type="button"><span data-s="de">DE</span><span data-s="en">EN</span></button>
@@ -42,7 +41,7 @@
 <main>
 <section id="start">
 <div class="spalte">
-<p class="etikett"><span lang="de">Entwurf · Stand 29. November 2026</span><span lang="en">Draft · date 29 November 2026</span></p>
+<p class="etikett"><span lang="de">Entwurf · Stand 29. November 2026</span><span lang="en">Draft · 29 November 2026</span></p>
 <h1>Heim-Agent</h1>
 <p class="lead" lang="de">Der Heim-Agent nimmt Aufgaben vom KI-Telefon oder aus einer Claude-Oberfläche an. Claude bearbeitet die Aufgaben. Der Heim-Agent schickt das Ergebnis als Mail oder als Rückruf. Er besteht aus einem MCP-Server, einer Postgres-Tabelle und einem Worker auf einem Raspberry Pi.</p>
 <p class="lead" lang="en">The home agent receives tasks from the KI-Telefon or from a Claude app. Claude does the tasks. The home agent sends the result as an email or as a callback. It has an MCP server, a Postgres table and a worker on a Raspberry Pi.</p>
@@ -73,12 +72,12 @@
 </section>
 <section id="idee">
 <div class="spalte">
-<p class="etikett"><b>02</b><span lang="de">Grundidee</span><span lang="en">Basic idea</span></p>
+<p class="etikett"><b>02</b><span lang="de">Aufbau</span><span lang="en">Architecture</span></p>
 <h2><span lang="de">Aufbau</span><span lang="en">Architecture</span></h2>
-<p lang="de">Claude läuft in claude.ai, in den Apps für Mac und iPhone und in Claude Code. Das Abo deckt diese Oberflächen ab. Der Pi gibt ihnen über einen MCP-Server Werkzeuge. Er legt außerdem Aufgaben in der Tabelle tasks ab und stellt Ergebnisse zu. Ein eigener Agent im Haus war der erste Plan. Der Plan ist verworfen (siehe Verworfene Alternativen).</p>
-<p lang="en">Claude operates in claude.ai, in the apps for Mac and iPhone and in Claude Code. The subscription includes these Claude apps. The Pi gives tools to these apps through an MCP server. The Pi also keeps the tasks in the tasks table and delivers the results. The first plan had a separate agent in the house. This plan is rejected (see Rejected alternatives).</p>
-<p lang="de">Der MCP-Server hat sechs Werkzeuge, alle für die Tabelle tasks: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> und <code>cancel_task</code>. Er hat keine Shell und keinen Zugriff auf Dateien.</p>
-<p lang="en">The MCP server has six tools, all for the tasks table: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> and <code>cancel_task</code>. It has no shell. It has no access to files.</p>
+<p lang="de">Claude läuft in claude.ai, in den Apps für Mac und iPhone und in Claude Code. Das Abo deckt diese Oberflächen ab. Der Pi gibt ihnen über einen MCP-Server Werkzeuge. Er legt außerdem Aufgaben in der Tabelle tasks ab und stellt Ergebnisse zu. Ein eigener Agent im Haus war der erste Plan. Diesen Plan hat niemand gebaut (siehe Verworfene Alternativen).</p>
+<p lang="en">Claude operates in claude.ai, in the apps for Mac and iPhone and in Claude Code. The subscription includes these Claude apps. The Pi gives tools to these apps through an MCP server. The Pi also keeps the tasks in the tasks table and delivers the results. The first plan had a separate agent in the house. No one built this plan (see Rejected alternatives).</p>
+<p lang="de">Der MCP-Server hat sechs Werkzeuge, alle für die Tabelle tasks: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> und <code>cancel_task</code>. Der Server hat keine Shell und keinen Dateizugriff.</p>
+<p lang="en">The MCP server has six tools, all for the tasks table: <code>add_task</code>, <code>list_tasks</code>, <code>claim_task</code>, <code>complete_task</code>, <code>get_task_result</code> and <code>cancel_task</code>. The server has no shell and no file access.</p>
 <div class="zwei">
 <div>
 <p class="etikett"><span lang="de">Interaktiv</span><span lang="en">Interactive</span></p>
@@ -92,8 +91,8 @@
 </div>
 </div>
 <div class="hinweis">
-<p lang="de">In der ersten Fassung vom August bearbeitete der API-Worker alle unbeaufsichtigten Aufgaben. Seit Mitte August macht das die Routine. Der API-Worker ist nur noch der Fallback. Die Spec von damals beschreibt den früheren Stand.</p>
-<p lang="en">In the first version in August, the API worker did all unattended tasks. Since mid-August, the routine does this. The API worker is now only the fallback. The spec from that time describes the earlier state.</p>
+<p lang="de">In der ersten Fassung vom August bearbeitete der Worker alle unbeaufsichtigten Aufgaben über die API. Seit Mitte August macht das die Routine. Der Worker ist nur noch der Fallback.</p>
+<p lang="en">In the first version in August, the worker did all unattended tasks through the API. Since mid-August, the routine does this. The worker is now only the fallback.</p>
 </div>
 </div>
 
@@ -172,7 +171,7 @@
 <text x="446" y="478" class="m rot" text-anchor="end" lang="de">Meldung</text>
 <text x="446" y="478" class="m rot" text-anchor="end" lang="en">alert</text>
 </svg></div>
-<figcaption><span lang="de">Aufbau. Boxen mit „Pi“ laufen als systemd-Dienste auf dem Raspberry Pi. Die Tabelle liegt in einem gehosteten Postgres.</span><span lang="en">Architecture. Boxes marked “Pi” run as systemd services on the Raspberry Pi. The table is in a hosted Postgres.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
+<figcaption><span lang="de">Aufbau. Boxen mit „Pi“ laufen als systemd-Dienste auf dem Raspberry Pi. Die Tabelle liegt in einem gehosteten Postgres.</span><span lang="en">Architecture. Boxes marked “Pi” run as systemd services on the Raspberry Pi. The table is in a hosted Postgres.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 
 <div class="spalte">
@@ -190,8 +189,8 @@
 </section>
 <section id="queue">
 <div class="spalte">
-<p class="etikett"><b>03</b><span lang="de">Die Queue</span><span lang="en">The queue</span></p>
-<h2><span lang="de">Die Tabelle tasks</span><span lang="en">The tasks table</span></h2>
+<p class="etikett"><b>03</b><span lang="de">Queue</span><span lang="en">Queue</span></p>
+<h2><span lang="de">Die Queue-Tabelle tasks</span><span lang="en">The queue table tasks</span></h2>
 <p lang="de">Das KI-Telefon, der MCP-Server, der Worker und Claude tauschen Daten nur über die Tabelle <code>tasks</code> aus. Das KI-Telefon schreibt direkt in die Tabelle. MCP-Server und Worker lesen und ändern sie. Eine Aufgabe hat einen von fünf Status.</p>
 <p lang="en">The KI-Telefon, the MCP server, the worker and Claude exchange data only through the table <code>tasks</code>. The KI-Telefon writes into the table directly. The MCP server and the worker read and change it. A task has one of five statuses.</p>
 </div>
@@ -226,11 +225,11 @@
 <text x="240" y="12" class="m" text-anchor="middle" lang="de">10 min ohne Abschluss: neu ausgeben</text>
 <text x="240" y="12" class="m" text-anchor="middle" lang="en">10 min without a result: issue again</text>
 </svg></div>
-<figcaption><span lang="de">Status einer Aufgabe. Die Zustellung steht in delivered_at und delivery_attempts.</span><span lang="en">Statuses of a task. The delivery state is in delivered_at and delivery_attempts.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
+<figcaption><span lang="de">Status einer Aufgabe. Die Zustellung steht in delivered_at und delivery_attempts.</span><span lang="en">Statuses of a task. The delivery state is in delivered_at and delivery_attempts.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 <div class="spalte">
-<p lang="de">Zwei Sitzungen dürfen dieselbe Aufgabe nicht gleichzeitig übernehmen. Dafür reicht eine Abfrage mit <code>FOR UPDATE SKIP LOCKED</code>. Die Sitzung, die die Zeile sperrt, bekommt sie. Die andere Sitzung nimmt die nächste Zeile.</p>
-<p lang="en">Two sessions must not claim the same task at the same time. One query with <code>FOR UPDATE SKIP LOCKED</code> is enough. The session that locks the row gets it. The other session takes the next row.</p>
+<p lang="de">Zwei Verbindungen dürfen dieselbe Aufgabe nicht gleichzeitig übernehmen. Dafür reicht ein Row-Lock mit <code>FOR UPDATE SKIP LOCKED</code>. Die Verbindung, die den Row-Lock setzt, bekommt die Zeile. Die andere Verbindung nimmt die nächste Zeile.</p>
+<p lang="en">Two connections must not claim the same task at the same time. A row lock with <code>FOR UPDATE SKIP LOCKED</code> is enough. The connection that sets the row lock gets the row. The other connection takes the next row.</p>
 <pre><code>UPDATE tasks
    SET status = 'running', started_at = now(),
        claim_attempts = claim_attempts
@@ -247,21 +246,21 @@
 RETURNING *;</code></pre>
 <p class="klein"><span lang="de">Gekürzt: &lt;fällig&gt; steht für die Prüfung von scheduled_for und der Karenz.</span><span lang="en">Shortened: &lt;due&gt; stands for the check of scheduled_for and the grace period.</span></p>
 <ul class="pkt">
-<li><span lang="de">complete_task wirkt nur auf eine Aufgabe im Status running. Eine ID aus list_tasks reicht nicht. Ohne diese Regel kann jemand eine Wiederholung als erledigt markieren, bevor sie je gelaufen ist.</span><span lang="en">complete_task works only on a task in the status running. An ID from list_tasks is not enough. Without this rule, a repeat can be marked as done before it has ever run.</span></li>
-<li><span lang="de">Steht eine Aufgabe zehn Minuten auf running, gibt die Queue sie neu aus, höchstens dreimal. Danach steht die Aufgabe auf failed, und der Worker schickt eine Mail. Ohne diese Grenze gibt die Queue eine Aufgabe, die jeden Bearbeiter abstürzen lässt, immer wieder aus.</span><span lang="en">If a task stays on running for ten minutes, the queue issues it again, at most three times. After that the task goes to failed, and the worker sends an email. Without this limit, the queue issues a task again and again, even if the task crashes every worker.</span></li>
-<li><span lang="de">Es gibt kein Cron-Feld. Der Bearbeiter, der eine Wiederholung erledigt, legt die nächste mit scheduled_for an.</span><span lang="en">There is no cron field. The process that finishes a repeat creates the next one with scheduled_for.</span></li>
+<li><span lang="de">complete_task wirkt nur auf eine Aufgabe im Status running. Eine ID aus list_tasks reicht nicht. Ohne diese Regel kann jemand eine Wiederholung als erledigt markieren, bevor sie fällig ist.</span><span lang="en">complete_task works only on a task in the status running. An ID from list_tasks is not enough. Without this rule, a repeat can be marked as done before it is due.</span></li>
+<li><span lang="de">Steht eine Aufgabe zehn Minuten auf running, gibt die Queue sie neu aus, höchstens dreimal. Danach steht die Aufgabe auf failed, und der Worker schickt eine Mail. Ohne diese Grenze gibt die Queue eine Aufgabe immer wieder aus, auch wenn sie Claude oder den Worker jedes Mal abstürzen lässt.</span><span lang="en">If a task stays on running for ten minutes, the queue issues it again, at most three times. After that the task goes to failed, and the worker sends an email. Without this limit, the queue issues a task again and again, even if the task crashes Claude or the worker each time.</span></li>
+<li><span lang="de">Es gibt kein Cron-Feld. Wer eine Wiederholung erledigt, Claude oder der Worker, legt die nächste mit scheduled_for an.</span><span lang="en">There is no cron field. Claude or the worker creates the next repeat with scheduled_for when it finishes one.</span></li>
 </ul>
 <h3><span lang="de">Zwei Konsumenten</span><span lang="en">Two consumers</span></h3>
-<p lang="de">Zwei Auslöser teilen die Tabelle seit der Sprachkurs-Auswertung. Der eine macht Recherchen. Der andere wertet Französisch-Sitzungen einer Lernenden in der Familie aus. Jeder wählt über die Spalte <code>konsument</code> nur seine eigenen Zeilen aus (positive Selektion). Nur <code>deliver.py</code> filtert nicht, weil die Zustellung für beide gilt. Die Antwort per Mail legt die Folgeaufgabe für denselben Konsumenten an wie die erste Aufgabe.</p>
-<p lang="en">Two triggers share the table since the language-course evaluation. One does research. The other evaluates French sessions of a learner in the family. Each one selects only its own rows through the column <code>konsument</code> (positive selection). Only <code>deliver.py</code> does not filter, because delivery applies to both. The reply by email creates the follow-up task for the same consumer as the first task.</p>
-<p lang="de">Eine Blockliste („alles außer sprachkurs“) muss an jeder Stelle stehen, die Aufgaben auswählt. Fehlt sie an einer Stelle, greift dort der falsche Agent zu. Die Spalte kam später mit einem Vorgabewert dazu. Alle älteren Zeilen gehören dem ersten Konsumenten.</p>
-<p lang="en">A blocklist (“everything except sprachkurs”) must be in every place that selects tasks. If one place lacks it, the wrong agent gets access there. The column came later with a default value. All older rows belong to the first consumer.</p>
+<p lang="de">Zwei Konsumenten teilen die Tabelle seit der Sprachkurs-Auswertung. Der eine macht Recherchen. Der andere wertet Französisch-Lerneinheiten einer Lernenden in der Familie aus. Jeder wählt über die Spalte <code>konsument</code> nur seine eigenen Zeilen aus (positive Selektion). Nur <code>deliver.py</code> filtert nicht, weil die Zustellung für beide gilt. Die Antwort per Mail legt die Folgeaufgabe für denselben Konsumenten an wie die erste Aufgabe.</p>
+<p lang="en">Two consumers share the table since the language-course evaluation. One does research. The other evaluates French lessons of a learner in the family. Each one selects only its own rows through the column <code>konsument</code> (positive selection). Only <code>deliver.py</code> does not filter, because delivery applies to both. The reply by email creates the follow-up task for the same consumer as the first task.</p>
+<p lang="de">Das System nutzt keine Blockliste. Mit einer Blockliste („alles außer sprachkurs“) muss jede Stelle sie enthalten, die Aufgaben auswählt. Fehlt sie an einer Stelle, greift dort der falsche Agent zu. Die Spalte kam später mit einem Vorgabewert dazu. Alle älteren Zeilen gehören dem ersten Konsumenten.</p>
+<p lang="en">The system does not use a blocklist. With a blocklist (“everything except sprachkurs”), every place that selects tasks must contain it. If one place lacks it, the wrong agent gets access there. The column came later with a default value. All older rows belong to the first consumer.</p>
 <p class="klein"><span lang="de">Der zweite MCP-Server läuft mit einem eigenen Datenbankbenutzer. Seine Konfiguration darf nicht aus der Konfiguration des Heim-Agenten stammen.</span><span lang="en">The second MCP server runs with its own database user. Its configuration must not come from the configuration of the home agent.</span></p>
 </div>
 </section>
 <section id="wege">
 <div class="spalte">
-<p class="etikett"><b>04</b><span lang="de">Zustellwege</span><span lang="en">Delivery paths</span></p>
+<p class="etikett"><b>04</b><span lang="de">Zustellung</span><span lang="en">Delivery</span></p>
 <h2><span lang="de">Zustellung</span><span lang="en">Delivery</span></h2>
 <p lang="de">Beim Anlegen einer Aufgabe ist der Zustellweg Pflicht. Im Schema des Werkzeugs ist er ein <code>enum</code>. Wer ihn nicht kennt, fragt nach. Die Aufgabe läuft später ohne Aufsicht, und ein Ergebnis ohne Ziel bleibt in der Datenbank.</p>
 <p lang="en">The delivery path is mandatory when a task is created. In the schema of the tool, it is an <code>enum</code>. A caller who does not know it asks. The task runs later and nobody watches it. A result without a destination stays in the database.</p>
@@ -339,42 +338,42 @@ RETURNING *;</code></pre>
 <text x="240" y="424" class="m" text-anchor="middle" lang="en"><tspan x="240" dy="0">envelope, tap</tspan><tspan x="240" dy="16">reads aloud</tspan></text>
 </g>
 <g data-w="email callback elektra"><rect x="334" y="380" width="140" height="70" rx="2" class="k gelb"/>
-<text x="404" y="404" class="s auf-gelb" text-anchor="middle" lang="de">E-Mail</text>
+<text x="404" y="404" class="s auf-gelb" text-anchor="middle" lang="de">Mail</text>
 <text x="404" y="404" class="s auf-gelb" text-anchor="middle" lang="en">Email</text>
-<text x="404" y="424" class="m auf-gelb" text-anchor="middle" lang="de"><tspan x="404" dy="0">HTML + Text,</tspan><tspan x="404" dy="16">Token im Betreff</tspan></text>
-<text x="404" y="424" class="m auf-gelb" text-anchor="middle" lang="en"><tspan x="404" dy="0">HTML + text,</tspan><tspan x="404" dy="16">token in subject</tspan></text>
+<text x="404" y="424" class="m auf-gelb" text-anchor="middle" lang="de"><tspan x="404" dy="0">HTML + Text,</tspan><tspan x="404" dy="16">Marke im Betreff</tspan></text>
+<text x="404" y="424" class="m auf-gelb" text-anchor="middle" lang="en"><tspan x="404" dy="0">HTML + text,</tspan><tspan x="404" dy="16">tag in subject</tspan></text>
 </g>
 <g data-w="callback elektra"><path d="M76 450 V482 H404 V452" class="p rot"/><path d="M240 450 V482" class="p rot" style="marker-end:none"/>
 <text x="240" y="504" class="m rot" text-anchor="middle" lang="de">nach 3 Fehlversuchen: Mail mit Hinweis</text>
 <text x="240" y="504" class="m rot" text-anchor="middle" lang="en">after 3 failed attempts: email with a note</text>
 </g>
 </svg></div>
-<figcaption><span lang="de">Die Tasten oben markieren einen Zustellweg in Bild und Tabelle.</span><span lang="en">The buttons above mark one delivery path in the figure and the table.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
+<figcaption><span lang="de">Schritte und Zustellwege einer Aufgabe.</span><span lang="en">Steps and delivery paths of a task.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 <div class="rolle" tabindex="0"><table class="tab breit"><thead><tr><th><span lang="de">deliver_via</span><span lang="en">deliver_via</span></th><th><span lang="de">Wohin</span><span lang="en">Where to</span></th><th><span lang="de">Versuche</span><span lang="en">Attempts</span></th><th><span lang="de">Danach</span><span lang="en">Then</span></th></tr></thead><tbody>
 <tr data-w="email"><td><code>email</code></td><td><span lang="de">Mail über Resend, als HTML aus dem Markdown-Ergebnis und als Text</span><span lang="en">email through Resend, as HTML from the Markdown result and as plain text</span></td><td><span lang="de">3</span><span lang="en">3</span></td><td><span lang="de">Das Ergebnis bleibt als nicht zugestellt sichtbar. Der Wächter meldet es.</span><span lang="en">The result stays visible as not delivered. The watchdog reports it.</span></td></tr>
-<tr data-w="callback"><td><code>callback</code></td><td><span lang="de">POST an das KI-Telefon. Das Telefon klingelt und liest das Ergebnis vor.</span><span lang="en">POST to the KI-Telefon. The phone rings and reads the result aloud.</span></td><td><span lang="de">3: sofort, nach 2 und nach 5 Minuten</span><span lang="en">3: at once, after 2 and after 5 minutes</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
-<tr data-w="elektra"><td><code>elektra</code></td><td><span lang="de">POST an das Sprachgerät. Das Display zeigt ein Kuvert. Ab 600 Zeichen geht der volle Text zusätzlich per Mail.</span><span lang="en">POST to the voice device. Its display shows an envelope. From 600 characters, the full text also goes out by email.</span></td><td><span lang="de">3</span><span lang="en">3</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
+<tr data-w="callback"><td><code>callback</code></td><td><span lang="de">POST an das KI-Telefon. Das Telefon klingelt und liest das Ergebnis vor.</span><span lang="en">POST to the KI-Telefon. The phone rings and reads the result aloud.</span></td><td><span lang="de">3: sofort, dann nach 2 und nach weiteren 5 Minuten</span><span lang="en">3: at once, then after 2 minutes, then after 5 more minutes</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
+<tr data-w="elektra"><td><code>elektra</code></td><td><span lang="de">POST an das Sprachgerät. Das Display zeigt ein Kuvert. Ab 600 Zeichen geht der volle Text zusätzlich per Mail.</span><span lang="en">POST to the voice device. Its display shows an envelope. From 600 characters, the worker also sends the full text by email.</span></td><td><span lang="de">3</span><span lang="en">3</span></td><td><span lang="de">Mail mit Hinweis</span><span lang="en">email with a note</span></td></tr>
 </tbody></table></div>
 </div>
 <h3><span lang="de">Wann ein Rückruf als zugestellt gilt</span><span lang="en">When a callback counts as delivered</span></h3>
-<p lang="de">Beim Rückruf zeigt die Antwort des Telefons nur, dass es klingelt. Die Aufgabe gilt erst als zugestellt, wenn das Telefon meldet, dass es das Ergebnis vorgelesen hat. Der Anlass war ein Anruf am 14. August. Nach der Begrüßung sprach das Telefon nichts. Der Worker hatte den Anruf trotzdem als zugestellt markiert, und das Ergebnis war nicht mehr abrufbar.</p>
-<p lang="en">For a callback, the answer of the phone shows only that it rings. The task counts as delivered when the phone reports that it read the result aloud. The reason was a call on 14 August. After the greeting, the phone said nothing. The worker had marked the call as delivered, and the result was no longer available.</p>
+<p lang="de">Beim Rückruf zeigt die Antwort des KI-Telefons nur, dass das Telefon klingelt. Die Aufgabe gilt erst als zugestellt, wenn das KI-Telefon meldet, dass es das Ergebnis vorgelesen hat. Der Anlass war ein Anruf am 14. August. Nach der Begrüßung sprach das Telefon nichts. Der Worker hatte den Anruf trotzdem als zugestellt markiert, und das Ergebnis war nicht mehr abrufbar.</p>
+<p lang="en">For a callback, the answer of the KI-Telefon shows only that the phone rings. The task counts as delivered when the KI-Telefon reports that it read the result aloud. The reason was a call on 14 August. After the greeting, the phone said nothing. The worker had marked the call as delivered, and the result was no longer available.</p>
 <ul class="pkt">
 <li><span lang="de">Für Sprache entfernt der Worker das Markdown. Sonst liest die Stimme „Raute Raute“ vor. Für die Mail macht er HTML daraus. Er maskiert rohes HTML im Ergebnis, weil ein Teil des Textes aus Websuchen kommt.</span><span lang="en">For speech, the worker removes the Markdown. If it does not, the voice reads out “hash hash”. For email, it makes HTML from the Markdown. It escapes raw HTML in the result, because some of the text comes from web searches.</span></li>
-<li><span lang="de">Bei einem unbekannten Weg oder fehlender Konfiguration geht eine Mail raus. Die Mail nennt den gewünschten Weg. Ein Ergebnis darf nicht verloren gehen, nur weil ein Weg nicht eingerichtet ist.</span><span lang="en">For an unknown path or a missing configuration, an email goes out. The email names the wanted path. A result must not get lost because a path is not set up.</span></li>
-<li><span lang="de">Die Mail geht per POST an Resend. Resend steht hinter Cloudflare. Cloudflare weist die Standardkennung von urllib mit 403 ab. Das sieht wie ein falscher Schlüssel aus. Ein eigener User-Agent löst das Problem.</span><span lang="en">The email goes to Resend with a POST. Resend is behind Cloudflare. Cloudflare rejects the default identifier of urllib with a 403. This looks like a wrong key. A custom User-Agent solves the problem.</span></li>
+<li><span lang="de">Bei einem unbekannten Zustellweg oder fehlender Konfiguration schickt der Worker eine Mail. Die Mail nennt den gewünschten Zustellweg. Ein Ergebnis darf nicht verschwinden, nur weil ein Zustellweg keine Konfiguration hat.</span><span lang="en">For an unknown delivery path or a missing configuration, the worker sends an email. The email names the wanted delivery path. A result must not disappear because a delivery path has no configuration.</span></li>
+<li><span lang="de">Die Mail geht per POST an Resend. Resend steht hinter Cloudflare. Cloudflare weist den Standard-User-Agent von urllib mit 403 ab. Ein falscher Schlüssel gibt denselben Fehler. Ein eigener User-Agent löst das Problem.</span><span lang="en">The email goes to Resend with a POST. Resend is behind Cloudflare. Cloudflare rejects the default User-Agent of urllib with a 403. A wrong key gives the same error. A custom User-Agent solves the problem.</span></li>
 </ul>
 </div>
 </section>
 <section id="antwort">
 <div class="spalte">
-<p class="etikett"><b>05</b><span lang="de">Eingehende Mails</span><span lang="en">Incoming mail</span></p>
+<p class="etikett"><b>05</b><span lang="de">Antwort</span><span lang="en">Reply</span></p>
 <h2><span lang="de">Antwort per Mail</span><span lang="en">Reply by email</span></h2>
-<p lang="de">Der Betreff jeder Ergebnis-Mail enthält eine Marke wie <code>[#26-&lt;TOKEN&gt;]</code>. Wer antwortet, legt eine Folgeaufgabe zur selben Sache an. Die Folgeaufgabe enthält die alte Beschreibung und die Ergänzung. Zustellweg und Empfänger bleiben gleich.</p>
-<p lang="en">The subject of each result email has a tag like <code>[#26-&lt;TOKEN&gt;]</code>. A person who replies creates a follow-up task for the same matter. The follow-up task has the old description and the addition. Delivery path and recipient stay the same.</p>
-<p lang="de">Das Postfach ist von außen erreichbar. Ein Filter, der den Inhalt eingehender Mails beurteilt („Ist das eine Aufgabe?“), lässt ein Sprachmodell fremden Text lesen. Das Modell handelt nach diesem Text. Deshalb beurteilt nichts den Inhalt. Das System nimmt eine Antwort nur an, wenn ihr Betreff einen Antwort-Token enthält. Dieser Antwort-Token stand in einer Mail, die das System selbst geschickt hat.</p>
-<p lang="en">The mailbox is reachable from outside. A filter that judges the content of incoming mail (“Is this a task?”) lets a language model read text from strangers. The model acts on this text. For this reason, nothing judges the content. The system accepts a reply only if its subject has a reply token. This reply token was in an email that the system sent itself.</p>
+<p lang="de">Der Betreff jeder Ergebnis-Mail enthält eine Marke wie <code>[#26-&lt;TOKEN&gt;]</code>. Die Marke besteht aus der Aufgabennummer und dem Antwort-Token. Wer antwortet, legt eine Folgeaufgabe für dieselbe Aufgabe an. Die Folgeaufgabe enthält die alte Beschreibung und die Ergänzung. Zustellweg und Empfänger bleiben gleich.</p>
+<p lang="en">The subject of each result email has a tag like <code>[#26-&lt;TOKEN&gt;]</code>. The tag has the task number and the reply token. A person who replies creates a follow-up task for the same task. The follow-up task has the old description and the addition. Delivery path and recipient stay the same.</p>
+<p lang="de">Das Postfach ist von außen erreichbar. Beurteilt ein Filter den Inhalt eingehender Mails („Ist das eine Aufgabe?“), liest ein Sprachmodell fremden Text und handelt nach diesem Text. Das System beurteilt den Inhalt deshalb nicht. Es nimmt eine Antwort nur an, wenn ihr Betreff einen Antwort-Token enthält. Der Antwort-Token kommt aus einer Mail, die das System selbst verschickt hat.</p>
+<p lang="en">The mailbox is reachable from outside. If a filter judges the content of incoming mail (“Is this a task?”), a language model reads text from strangers and acts on it. For this reason, the system does not judge the content. It accepts a reply only if its subject has a reply token. The reply token comes from an email that the system sent itself.</p>
 </div>
 <figure class="bild">
 <div class="quer" tabindex="0"><svg viewBox="0 0 480 538" role="img" aria-label="Ablauf bei einer Antwort: Der Worker prüft zuerst die Marke im Betreff, danach den Token. Erst dann holt er den Text." data-aria-de="Ablauf bei einer Antwort: Der Worker prüft zuerst die Marke im Betreff, danach den Token. Erst dann holt er den Text." data-aria-en="Flow for a reply: the worker checks the tag in the subject first, then the token. Only then does it fetch the body." xmlns="http://www.w3.org/2000/svg">
@@ -391,8 +390,8 @@ RETURNING *;</code></pre>
 <rect x="40" y="166" width="270" height="46" rx="2" class="k "/>
 <text x="175" y="186" class="s" text-anchor="middle" lang="de">Antwort-Token gültig?</text>
 <text x="175" y="186" class="s" text-anchor="middle" lang="en">Reply token valid?</text>
-<text x="175" y="203" class="m" text-anchor="middle" lang="de">Nummer + Token, 1×, ≤ 14 Tage</text>
-<text x="175" y="203" class="m" text-anchor="middle" lang="en">number + token, once, ≤ 14 days</text>
+<text x="175" y="203" class="m" text-anchor="middle" lang="de">Nr. + Antwort-Token, 1×, ≤ 14 Tage</text>
+<text x="175" y="203" class="m" text-anchor="middle" lang="en">number + reply token, 1×, ≤ 14 days</text>
 <rect x="40" y="244" width="270" height="46" rx="2" class="k gelb"/>
 <text x="175" y="264" class="s auf-gelb" text-anchor="middle" lang="de">Erst jetzt den Text holen</text>
 <text x="175" y="264" class="s auf-gelb" text-anchor="middle" lang="en">Only now fetch the body</text>
@@ -409,8 +408,8 @@ RETURNING *;</code></pre>
 <rect x="40" y="478" width="270" height="46" rx="2" class="k gelb"/>
 <text x="175" y="498" class="s auf-gelb" text-anchor="middle" lang="de">Folgeaufgabe anlegen</text>
 <text x="175" y="498" class="s auf-gelb" text-anchor="middle" lang="en">Create follow-up task</text>
-<text x="175" y="515" class="m auf-gelb" text-anchor="middle" lang="de">gleicher Weg, Token verbraucht</text>
-<text x="175" y="515" class="m auf-gelb" text-anchor="middle" lang="en">same route, token used up</text>
+<text x="175" y="515" class="m auf-gelb" text-anchor="middle" lang="de">Antwort-Token verbraucht</text>
+<text x="175" y="515" class="m auf-gelb" text-anchor="middle" lang="en">reply token spent</text>
 <path d="M175 56 V88" class="p "/>
 <path d="M175 134 V166" class="p "/>
 <path d="M175 212 V244" class="p "/>
@@ -442,17 +441,17 @@ RETURNING *;</code></pre>
 <text x="332" y="415" class="m rot" text-anchor="middle" lang="de">ja</text>
 <text x="332" y="415" class="m rot" text-anchor="middle" lang="en">yes</text>
 </svg></div>
-<figcaption><span lang="de">Reihenfolge der Prüfungen: Betreff, Antwort-Token, danach der Text.</span><span lang="en">Order of the checks: subject, reply token, then the body.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
+<figcaption><span lang="de">Reihenfolge der Prüfungen: Betreff, Antwort-Token, danach der Text.</span><span lang="en">Order of the checks: subject, reply token, then the body.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 <div class="spalte">
 <pre><code>MARKE = re.compile(r"\[#(\d+)-([A-Za-z0-9_-]{8,})\]")</code></pre>
 <ul class="pkt">
 <li><span lang="de">Der Antwort-Token ist <code>secrets.token_urlsafe(9)</code>. Er steht nur in der verschickten Mail. Er gilt 14 Tage und für eine Antwort. Der Worker sucht Aufgabennummer und Antwort-Token zusammen, weil jeder die Nummer im Betreff lesen kann.</span><span lang="en">The reply token is <code>secrets.token_urlsafe(9)</code>. It is only in the email that the system sent. It is valid for 14 days and for one reply. The worker looks up the task number and the reply token together, because anyone can read the number in the subject.</span></li>
-<li><span lang="de">Zuerst liest der Worker nur Betreff und Absender, mit BODY.PEEK. Eine fremde Mail bleibt unberührt. Auch das Gelesen-Kennzeichen bleibt aus. Sie kostet einen Zeichenkettenvergleich.</span><span lang="en">First, the worker reads only the subject and the sender, with BODY.PEEK. A foreign email stays untouched. Even the seen flag stays off. It costs one string comparison.</span></li>
-<li><span lang="de">Der Worker schneidet das zitierte Original ab (Zeilen mit „>“, „Am … schrieb“, „On … wrote“, „Von:“ oder „From:“). Den Rest kappt er auf 2000 Zeichen.</span><span lang="en">The worker cuts off the quoted original (lines with “>”, “Am … schrieb”, “On … wrote”, “Von:” or “From:”). It limits the rest to 2000 characters.</span></li>
+<li><span lang="de">Zuerst liest der Worker nur Betreff und Absender, mit BODY.PEEK. Eine Mail von einem anderen Absender bleibt unberührt. Auch das Gelesen-Kennzeichen bleibt aus. Dafür vergleicht der Worker nur Zeichenketten.</span><span lang="en">First, the worker reads only the subject and the sender, with BODY.PEEK. An email from another sender stays untouched. Even the seen flag stays off. For this, the worker compares only strings.</span></li>
+<li><span lang="de">Der Worker entfernt das zitierte Original (Zeilen mit „>“, „Am … schrieb“, „On … wrote“, „Von:“ oder „From:“). Den Rest kappt er auf 2000 Zeichen.</span><span lang="en">The worker removes the quoted original (lines with “>”, “Am … schrieb”, “On … wrote”, “Von:” or “From:”). It limits the rest to 2000 characters.</span></li>
 <li><span lang="de">Eine Antwort ergänzt nur. Thema, Empfänger und Zustellweg bleiben die des Originals.</span><span lang="en">A reply only adds to the task. The topic, the recipient and the delivery path stay the same as in the original.</span></li>
-<li><span lang="de">Der Worker prüft den Absender nicht, er beobachtet ihn nur. Weicht der Absender vom erwarteten Empfänger ab, schreibt der Worker eine Warnung ins Log. Ein Absender kann gefälscht sein. Die Warnung sperrt nichts.</span><span lang="en">The worker does not check the sender. It only observes it. If the sender is not the expected recipient, the worker writes a warning to the log. A sender can be forged. The warning blocks nothing.</span></li>
-<li><span lang="de">Eine leere Antwort („Danke“) legt keine Aufgabe an. Sie löst aber eine Meldung aus, weil stilles Verwerfen schlimmer ist.</span><span lang="en">An empty reply (“thanks”) creates no task. It triggers an alert, because silent discarding is worse.</span></li>
+<li><span lang="de">Der Worker beobachtet den Absender nur. Weicht er vom erwarteten Empfänger ab, schreibt der Worker eine Warnung ins Log. Ein Absender kann gefälscht sein. Die Warnung blockiert nichts.</span><span lang="en">The worker only observes the sender. If it differs from the expected recipient, the worker writes a warning to the log. A sender can be fake. The warning blocks nothing.</span></li>
+<li><span lang="de">Eine leere Antwort („Danke“) legt keine Aufgabe an. Sie löst aber eine Meldung aus, weil Verwerfen ohne Meldung schlimmer ist.</span><span lang="en">An empty reply (“thanks”) creates no task. It triggers an alert, because discarding it without a message is worse.</span></li>
 </ul>
 <div class="hinweis rot">
 <p lang="de">Eine Grenze bleibt. Der Text einer gültigen Antwort wird Teil der Beschreibung der Folgeaufgabe. Claude liest diesen Text. Wer den Antwort-Token einer Mail kennt, kann einmal bis zu 2000 Zeichen an Claude schicken, zu einer Aufgabe, die schon existiert.</p>
@@ -462,12 +461,12 @@ RETURNING *;</code></pre>
 </section>
 <section id="waechter">
 <div class="spalte">
-<p class="etikett"><b>06</b><span lang="de">Fallback und Wächter</span><span lang="en">Fallback and watchdog</span></p>
-<h2><span lang="de">Fehlermeldungen und Wächter</span><span lang="en">Error alerts and the watchdog</span></h2>
+<p class="etikett"><b>06</b><span lang="de">Wächter</span><span lang="en">Watchdog</span></p>
+<h2><span lang="de">Wächter und Fehlermeldungen</span><span lang="en">Watchdog and error alerts</span></h2>
 <p lang="de">Am 14. August traten fünf Fehler auf. Vier davon blieben ohne Meldung. Der Connector antwortete eine Stunde lang mit 404, und der Wächter war selbst ausgefallen. Das System verwarf einen Empfänger, und ein Rückruf galt als zugestellt, obwohl das Telefon nichts sprach.</p>
 <p lang="en">Five errors occurred on 14 August. Four of them had no alert. The connector answered with 404 for one hour, and the watchdog itself had failed. The system dropped a recipient, and a callback counted as delivered although the phone said nothing.</p>
-<p lang="de">Das System meldete Fehlschläge zuverlässig. Es meldete aber nichts, wenn es etwas ausließ. Der Wächter macht vier Prüfungen.</p>
-<p lang="en">The system reported failures reliably. It did not report anything when it left something out. The watchdog does four checks.</p>
+<p lang="de">Das System meldete nur Fehlschläge. Eine Auslassung hatte keinen Fehlerpfad und blieb stumm. Der Wächter macht vier Prüfungen.</p>
+<p lang="en">The system reported only failures. An omission had no error path and stayed silent. The watchdog does four checks.</p>
 <div class="rolle" tabindex="0"><table class="tab"><thead><tr><th><span lang="de">Prüfung</span><span lang="en">Check</span></th><th><span lang="de">Befund, wenn</span><span lang="en">Finding when</span></th></tr></thead><tbody>
 <tr><td><code>wd_puls</code></td><td><span lang="de">der Worker seit mehr als 10 Minuten keinen Puls geschrieben hat</span><span lang="en">the worker wrote no pulse for more than 10 minutes</span></td></tr>
 <tr><td><code>wd_mcp</code></td><td><span lang="de">die öffentliche Adresse des MCP-Servers auf eine Initialisierung nicht mit 2xx antwortet</span><span lang="en">the public address of the MCP server does not answer an initialize request with 2xx</span></td></tr>
@@ -479,6 +478,8 @@ RETURNING *;</code></pre>
 <h3><span lang="de">Fallback im Worker</span><span lang="en">Fallback in the worker</span></h3>
 <p lang="de">Der Worker startet die Routine für jede fällige Aufgabe. Danach gilt für jede Aufgabe eine Sperre von zehn Minuten. Mit der Sperre startet dieselbe Aufgabe nicht jede Minute eine neue Sitzung. Neue Aufgaben starten sofort. Nach drei Starts startet der Worker die Routine für diese Aufgabe nicht mehr. Steht die Aufgabe nach 30 Minuten noch auf queued, bearbeitet der Worker sie selbst.</p>
 <p lang="en">The worker starts the routine for each due task. After that, each task has a lock of ten minutes. With the lock, the same task does not start a new session each minute. New tasks start at once. After three starts, the worker does not start the routine again for this task. If the task is still on queued after 30 minutes, the worker does it itself.</p>
+<p lang="de">Der Worker übernimmt auch eine Aufgabe, die länger als 10 Minuten auf running steht.</p>
+<p lang="en">The worker also takes a task that stays on running for more than 10 minutes.</p>
 </div>
 <figure class="bild">
 <div class="quer" tabindex="0"><svg viewBox="0 0 480 468" role="img" aria-label="Zeitleiste einer Aufgabe, die niemand übernimmt: drei Starts der Routine im Abstand von zehn Minuten. Nach dreißig Minuten bearbeitet der Worker die Aufgabe selbst, wenn das Monatsbudget reicht." data-aria-de="Zeitleiste einer Aufgabe, die niemand übernimmt: drei Starts der Routine im Abstand von zehn Minuten. Nach dreißig Minuten bearbeitet der Worker die Aufgabe selbst, wenn das Monatsbudget reicht." data-aria-en="Timeline of a task that nobody claims: three starts of the routine at intervals of ten minutes. After thirty minutes, the worker does the task itself if the monthly budget is enough." xmlns="http://www.w3.org/2000/svg">
@@ -528,44 +529,44 @@ RETURNING *;</code></pre>
 <text x="298" y="389" class="m rot" text-anchor="start" lang="en">first: check the budget</text>
 <rect x="120" y="400" width="340" height="52" rx="2" class="k rot"/>
 <text x="136" y="422" class="s rot" text-anchor="start" lang="de">Monatsbudget aufgebraucht</text>
-<text x="136" y="422" class="s rot" text-anchor="start" lang="en">Monthly budget used up</text>
+<text x="136" y="422" class="s rot" text-anchor="start" lang="en">Monthly budget spent</text>
 <text x="136" y="440" class="m" text-anchor="start" lang="de">Worker pausiert, Mail, wenn Arbeit wartet</text>
-<text x="136" y="440" class="m" text-anchor="start" lang="en">worker pauses, email if work is waiting</text>
+<text x="136" y="440" class="m" text-anchor="start" lang="en">worker pauses, email if tasks wait</text>
 </svg></div>
-<figcaption><span lang="de">Zeitleiste einer Aufgabe, die niemand übernimmt.</span><span lang="en">Timeline of a task that nobody claims.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
+<figcaption><span lang="de">Zeitleiste einer Aufgabe, die niemand übernimmt.</span><span lang="en">Timeline of a task that nobody claims.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 <div class="spalte">
-<p lang="de">Dieser Weg kostet Geld und liefert schwächere Antworten. Der Monatsverbrauch steht in der Tabelle <code>monthly_spend</code>. Das Budget kommt aus <code>WORKER_MONTHLY_BUDGET_USD</code> und ist standardmäßig 9 $. Ist das Budget aufgebraucht, bleiben Aufgaben in der Queue. Wenn Aufgaben warten, schickt der Worker eine Mail.</p>
-<p lang="en">This path costs money and gives weaker answers. The monthly spend is in the table <code>monthly_spend</code>. The budget comes from <code>WORKER_MONTHLY_BUDGET_USD</code> and is $9 by default. If the budget is used up, tasks stay in the queue. If tasks are waiting, the worker sends an email.</p>
-<p lang="de">Läuft der Zugangs-Token der Routine ab, schlägt der Start fehl. Nach 30 Minuten bearbeitet der Fallback die Aufgaben über die API. Das System läuft weiter, kostet aber Geld. Der Worker schickt für jeden fehlgeschlagenen Start eine Mail, höchstens eine pro Stunde.</p>
-<p lang="en">If the access token of the routine expires, the start fails. After 30 minutes, the fallback does the tasks through the API. The system keeps running, but it costs money. The worker sends an email for each failed start, at most one per hour.</p>
-<p lang="de">Die Routine heißt in der Doku jetzt „Scheduled Tasks“ (früher Routines). Der Auslöser per HTTP braucht den Beta-Header <code>experimental-cc-routine-2026-04-01</code>. Die Funktion ist als Research Preview markiert. <code>/fire</code> gibt es nur für claude.ai-Konten (<a href="https://code.claude.com/docs/en/routines">Doku</a>). Fällt der Auslöser aus, macht der Fallback die Arbeit.</p>
-<p lang="en">The docs now call the routine “Scheduled Tasks” (formerly Routines). The HTTP trigger needs the beta header <code>experimental-cc-routine-2026-04-01</code>. The docs mark the feature as a research preview. <code>/fire</code> exists only for claude.ai accounts (<a href="https://code.claude.com/docs/en/routines">docs</a>). If the trigger fails, the fallback does the work.</p>
+<p lang="de">Der Fallback kostet Geld und liefert schwächere Antworten. Der Monatsverbrauch steht in der Tabelle <code>monthly_spend</code>. Das Budget kommt aus <code>WORKER_MONTHLY_BUDGET_USD</code> und ist standardmäßig 9 $. Ist das Budget verbraucht, bleiben Aufgaben in der Queue. Wenn Aufgaben warten, schickt der Worker eine Mail.</p>
+<p lang="en">The fallback costs money and gives weaker answers. The monthly spend is in the table <code>monthly_spend</code>. The budget comes from <code>WORKER_MONTHLY_BUDGET_USD</code> and is $9 by default. If the budget is spent, tasks stay in the queue. If tasks wait, the worker sends an email.</p>
+<p lang="de">Läuft der Zugangs-Token der Routine ab, schlägt der Start fehl. Nach 30 Minuten bearbeitet der Fallback die Aufgaben über die API. Das System arbeitet weiter, kostet aber Geld. Bei fehlgeschlagenen Starts schickt der Worker höchstens eine Mail pro Stunde.</p>
+<p lang="en">If the access token of the routine expires, the start fails. After 30 minutes, the fallback does the tasks through the API. The system still works, but it costs money. For failed starts, the worker sends at most one email per hour.</p>
+<p lang="de">Die Routine heißt in der Doku jetzt „Scheduled Tasks“ (früher Routines). Der Start per HTTP braucht den Beta-Header <code>experimental-cc-routine-2026-04-01</code>. Die Funktion ist als Research Preview markiert. <code>/fire</code> gibt es nur für claude.ai-Konten (<a href="https://code.claude.com/docs/en/routines">Doku</a>). Fällt der Start aus, macht der Fallback die Arbeit.</p>
+<p lang="en">The docs now call the routine “Scheduled Tasks” (formerly Routines). The HTTP start needs the beta header <code>experimental-cc-routine-2026-04-01</code>. The docs mark the feature as a research preview. <code>/fire</code> exists only for claude.ai accounts (<a href="https://code.claude.com/docs/en/routines">docs</a>). If the start fails, the fallback does the work.</p>
 </div>
 </section>
 <section id="verworfen">
 <div class="spalte">
-<p class="etikett"><b>07</b><span lang="de">Entscheidungen</span><span lang="en">Decisions</span></p>
+<p class="etikett"><b>07</b><span lang="de">Verworfen</span><span lang="en">Rejected</span></p>
 <h2><span lang="de">Verworfene Alternativen</span><span lang="en">Rejected alternatives</span></h2>
-<p lang="de">Gegen einen eigenen Agenten sprach vor allem der Preis. Es gab auch keine Oberfläche und eine technische Grenze. Die Tabelle gibt die Spec vom 10. und 12. August 2026 wieder. Die Aussagen über fremde Produkte hat niemand neu geprüft.</p>
-<p lang="en">The main reason against an agent of its own was cost. There was also no interface, and there was one technical limit. The table repeats the spec of 10 and 12 August 2026. Nobody checked the statements about other products again.</p>
-<div class="rolle" tabindex="0"><table class="tab prosa"><thead><tr><th><span lang="de">Alternative</span><span lang="en">Alternative</span></th><th><span lang="de">Warum nicht (Stand August 2026)</span><span lang="en">Why not (date August 2026)</span></th></tr></thead><tbody>
+<p lang="de">Gegen einen eigenen Agenten sprach vor allem der Preis. Es gab auch keine Oberfläche. Dazu kam eine technische Grenze. Die Aussagen über fremde Produkte hat niemand neu geprüft.</p>
+<p lang="en">The main reason against an agent of its own was cost. There was also no interface. One technical limit came in addition. Nobody checked the statements about other products again.</p>
+<div class="rolle" tabindex="0"><table class="tab prosa"><thead><tr><th><span lang="de">Alternative</span><span lang="en">Alternative</span></th><th><span lang="de">Warum nicht (Spec vom 10. und 12. August 2026)</span><span lang="en">Why not (spec of 10 and 12 August 2026)</span></th></tr></thead><tbody>
 <tr><td><span lang="de">Claude Agent SDK oder Claude Code headless als Dauer-Agent</span><span lang="en">Claude Agent SDK or headless Claude Code as a permanent agent</span></td><td><span lang="de">Das SDK rechnet jede Interaktion über die API ab. Headless auf dem Abo teilt sich das Kontingent mit der täglichen Arbeit. Dafür ist es nicht gedacht.</span><span lang="en">The SDK bills each interaction through the API. Headless on the subscription shares the quota with the daily work. It is not for this use.</span></td></tr>
-<tr><td><span lang="de">Managed Agents</span><span lang="en">Managed Agents</span></td><td><span lang="de">Es läuft ganz über die API. Die API rechnet jede Sitzung und jeden Gesprächszug ab. Es hat keine Oberfläche, man baut einen Client. Für den Zugriff auf das Heimnetz braucht man die selbst gehostete Sandbox. Dort gab es damals keine Memory Stores. Man muss dann zwischen Gedächtnis und Zugriff auf das Haus wählen.</span><span lang="en">It runs fully through the API. The API bills each session and each turn. It has no interface, so you build a client. Access to the home network needs the self-hosted sandbox. At that time, this sandbox did not support memory stores. You must choose between memory and access to the house.</span></td></tr>
+<tr><td><span lang="de">Managed Agents</span><span lang="en">Managed Agents</span></td><td><span lang="de">Es läuft ganz über die API. Die API rechnet jede Sitzung und jeden Gesprächszug ab. Es hat keine Oberfläche, man baut einen Client. Für den Zugriff auf das Heimnetz brauchte man die selbst gehostete Sandbox. Damals gab es dort keine Memory Stores. Gedächtnis und Zugriff auf das Haus schlossen sich aus.</span><span lang="en">It runs fully through the API. The API bills each session and each turn. It has no interface. A separate client is necessary. Access to the home network needed the self-hosted sandbox. At that time, this sandbox had no memory stores. Memory and access to the house were not possible together.</span></td></tr>
 <tr><td><span lang="de">Hermes ausbauen, andere Anbieter</span><span lang="en">Extend Hermes, other providers</span></td><td><span lang="de">Günstigere Modelle können für die Grundlast eine Größenordnung billiger sein. Dagegen standen die Vorgabe „alles bei Claude“ und der Wunsch, Hausdaten nicht bei Drittanbietern zu speichern. Außerdem hatte das Experiment zwei Wochen lang stille Startfehler. Niemand bemerkte sie.</span><span lang="en">Cheaper models can cost one order of magnitude less for the base load. Two things were against this: the rule “everything with Claude” and the wish to keep household data away from third parties. The experiment also had silent start-up errors for two weeks. Nobody noticed them.</span></td></tr>
 <tr><td><span lang="de">SQLite über das Netz lesen</span><span lang="en">Read SQLite over the network</span></td><td><span lang="de">Mehrere Schreiber über das Netz sind unzuverlässig. Die Queue nimmt jederzeit Einträge von mehreren Diensten an. Sie ist kein Archiv.</span><span lang="en">Several writers over a network are not reliable. The queue accepts entries from several services at any time. It is not an archive.</span></td></tr>
 </tbody></table></div>
 <h3><span lang="de">Nachtrag 29. November 2026</span><span lang="en">Update 29 November 2026</span></h3>
 <ul class="pkt">
-<li><span lang="de">Das Agent SDK ist für API-Schlüssel gebaut. Anthropic erlaubt Drittentwicklern ohne Genehmigung kein claude.ai-Login in ihren Produkten. Die Doku sagt nicht, ob ein privat betriebenes SDK den Abo-Login nutzen darf (<a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK</a>, <a href="https://code.claude.com/docs/en/authentication">Authentifizierung</a>).</span><span lang="en">The Agent SDK is built for API keys. Anthropic does not allow third-party developers to offer claude.ai login in their products without approval. The docs do not say if a privately run SDK may use the subscription login (<a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK</a>, <a href="https://code.claude.com/docs/en/authentication">authentication</a>).</span></li>
+<li><span lang="de">Das Agent SDK braucht API-Schlüssel. Anthropic erlaubt Drittentwicklern ohne Genehmigung kein claude.ai-Login in ihren Produkten. Die Doku sagt nicht, ob ein privat betriebenes SDK den Abo-Login nutzen darf (<a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK</a>, <a href="https://code.claude.com/docs/en/authentication">Authentifizierung</a>).</span><span lang="en">The Agent SDK needs API keys. Anthropic does not allow third-party developers to offer claude.ai login in their products without approval. The docs do not say if a privately run SDK may use the subscription login (<a href="https://code.claude.com/docs/en/agent-sdk/overview">Agent SDK</a>, <a href="https://code.claude.com/docs/en/authentication">authentication</a>).</span></li>
 <li><span lang="de">claude -p auf dem Abo nutzt dasselbe Kontingent wie Claude und Claude Code. Der Login läuft ab, und die Nutzung verlängert ihn nicht. Die Doku belegt nicht, dass claude -p dafür nicht gedacht ist (<a href="https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan">Pro und Max</a>, <a href="https://code.claude.com/docs/en/authentication">Authentifizierung</a>).</span><span lang="en">claude -p on the subscription uses the same quota as Claude and Claude Code. The login expires, and use does not extend it. The docs do not show that claude -p is not for this use (<a href="https://support.claude.com/en/articles/11145838-using-claude-code-with-your-pro-or-max-plan">Pro and Max</a>, <a href="https://code.claude.com/docs/en/authentication">authentication</a>).</span></li>
 <li><span lang="de">Managed Agents rechnet Tokens zu Modellpreisen ab. Dazu kommen 0,08 $ pro Stunde Sitzung, solange die Sitzung läuft, nicht im Leerlauf (<a href="https://platform.claude.com/docs/en/about-claude/pricing">Preise</a>).</span><span lang="en">Managed Agents bills tokens at model prices. It adds $0.08 per session hour while the session runs, not while the session does nothing (<a href="https://platform.claude.com/docs/en/about-claude/pricing">pricing</a>).</span></li>
-<li><span lang="de">Man bedient Managed Agents über das SDK, die ant-CLI oder die REST-API. Die Console zeigt einzelne Bereiche wie Environments, Deployments und Webhooks (<a href="https://platform.claude.com/docs/en/managed-agents/overview">Übersicht</a>).</span><span lang="en">You operate Managed Agents through the SDK, the ant CLI or the REST API. The console shows some areas, for example environments, deployments and webhooks (<a href="https://platform.claude.com/docs/en/managed-agents/overview">overview</a>).</span></li>
-<li><span lang="de">In der self-hosted Sandbox gehen Memory Stores jetzt (Beta). Zugangsdaten aus dem Vault als environment_variable gehen dort noch nicht. Für den Zugriff auf das Heimnetz gibt es außerdem MCP-Tunnel (Research Preview). Quellen: <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory">Memory</a>, <a href="https://platform.claude.com/docs/en/managed-agents/vaults">Vaults</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">Unterschiede</a>.</span><span lang="en">In the self-hosted sandbox, memory stores now work (beta). Credentials from the vault as environment_variable do not work there yet. For access to the home network, there are also MCP tunnels (research preview). Sources: <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory">memory</a>, <a href="https://platform.claude.com/docs/en/managed-agents/vaults">vaults</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">differences</a>.</span></li>
+<li><span lang="de">Die Bedienung von Managed Agents läuft über das SDK, die ant-CLI oder die REST-API. Die Console zeigt einzelne Bereiche wie Environments, Deployments und Webhooks (<a href="https://platform.claude.com/docs/en/managed-agents/overview">Übersicht</a>).</span><span lang="en">The SDK, the ant CLI or the REST API operate Managed Agents. The console shows some areas, for example environments, deployments and webhooks (<a href="https://platform.claude.com/docs/en/managed-agents/overview">overview</a>).</span></li>
+<li><span lang="de">In der self-hosted Sandbox funktionieren Memory Stores jetzt (Beta). Zugangsdaten aus dem Vault als environment_variable funktionieren dort noch nicht. Für den Zugriff auf das Heimnetz gibt es außerdem MCP-Tunnel (Research Preview). Quellen: <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory">Memory</a>, <a href="https://platform.claude.com/docs/en/managed-agents/vaults">Vaults</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">Unterschiede</a>.</span><span lang="en">In the self-hosted sandbox, memory stores now work (beta). Credentials from the vault as environment_variable do not work there yet. For access to the home network, there are also MCP tunnels (research preview). Sources: <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory">memory</a>, <a href="https://platform.claude.com/docs/en/managed-agents/vaults">vaults</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">differences</a>.</span></li>
 </ul>
 <h3><span lang="de">Kosten des Fallbacks</span><span lang="en">Cost of the fallback</span></h3>
-<p lang="de">Das Budget für den Agenten soll unter 10 € im Monat bleiben. Chat und Werkzeugaufrufe laufen über das Abo. Über die API kosten sie pro Token extra. Nur der Fallback rechnet pro Token ab, und seine Obergrenze steht im Code. <code>processor.py</code> berechnet die Kosten einer Aufgabe so:</p>
-<p lang="en">The budget for the agent must stay under €10 per month. Chat and tool calls run on the subscription. Through the API, they cost extra for each token. Only the fallback bills for each token, and its limit is in the code. <code>processor.py</code> calculates the cost of a task like this:</p>
+<p lang="de">Das Ziel ist ein Budget unter 10 € im Monat. Chat und Werkzeugaufrufe laufen über das Abo. Über die API kosten sie pro Token extra. Nur der Fallback rechnet pro Token ab, und seine Obergrenze steht im Code. <code>processor.py</code> berechnet die Kosten einer Aufgabe so:</p>
+<p lang="en">The goal is a budget of less than €10 per month. Chat and tool calls run on the subscription. Through the API, they cost extra for each token. Only the fallback bills for each token, and its limit is in the code. <code>processor.py</code> calculates the cost of a task like this:</p>
 <pre><code>kosten = input_tokens  / 1e6 * 0.10
        + output_tokens / 1e6 * 0.50
        + web_searches  * 0.01</code></pre>
@@ -575,9 +576,9 @@ RETURNING *;</code></pre>
 <tr><td><code>SEARCH_USD</code></td><td><span lang="de">0,01 $ pro Websuche, höchstens 5 pro Aufruf</span><span lang="en">$0.01 per web search, at most 5 per call</span></td></tr>
 <tr><td><code>WORKER_MONTHLY_BUDGET_USD</code></td><td><span lang="de">9 $ im Monat, harte Obergrenze</span><span lang="en">$9 per month, hard limit</span></td></tr>
 </tbody></table></div>
-<p lang="de">Eine Suche kostet so viel wie 100 000 Input-Token. Bei 9 $ Budget sind das 900 Suchen ohne ein Token. Es sind auch rund 90 Millionen Input-Token ohne eine Suche. Das Modell ist <code>claude-haiku-5-5</code>, das Denken ist aus. Auf dem Gerät steht derselbe Wert (laut MODELLE.md am 1. November 2026 geprüft).</p>
-<p lang="en">One search costs as much as 100,000 input tokens. A budget of $9 pays for 900 searches without any token. It also pays for about 90 million input tokens without a search. The model is <code>claude-haiku-5-5</code>, with thinking off. The device has the same value (checked on 1 November 2026, per MODELLE.md).</p>
-<h3><span lang="de">Was entfällt</span><span lang="en">What is missing</span></h3>
+<p lang="de">Eine Suche kostet so viel wie 100 000 Input-Token. Das Budget von 9 $ reicht für 900 Suchen, wenn der Fallback keine Input-Token und keine Output-Token nutzt. Es reicht auch für rund 90 Millionen Input-Token, wenn er keine Suche nutzt. Das Modell ist <code>claude-haiku-5-5</code>, das Denken ist aus. Auf dem Gerät steht derselbe Wert (MODELLE.md nennt als Prüfdatum den 1. November 2026).</p>
+<p lang="en">One search costs as much as 100,000 input tokens. A budget of $9 pays for 900 searches if the fallback uses no input tokens and no output tokens. It also pays for about 90 million input tokens if it uses no search. The model is <code>claude-haiku-5-5</code>, with thinking off. The device has the same value (MODELLE.md has the check date 1 November 2026).</p>
+<h3><span lang="de">Was entfällt</span><span lang="en">Missing features</span></h3>
 <ul class="pkt">
 <li><span lang="de">Geplante Läufe mit Protokoll für jeden Lauf. Ersatz sind scheduled_for in der Queue und ein Worker, der Folgeaufgaben anlegt.</span><span lang="en">Scheduled runs with a log for each run. The replacement is scheduled_for in the queue and a worker that creates follow-up tasks.</span></li>
 <li><span lang="de">Eine versionierte Konfiguration mit Rollback. Sie existiert hier nicht.</span><span lang="en">Versioned configuration with rollback. It does not exist here.</span></li>
@@ -586,19 +587,19 @@ RETURNING *;</code></pre>
 </ul>
 <p class="klein" lang="de">Stand 29. November 2026: Das gehostete Managed Agents (Beta) hat geplante Läufe mit Datensatz für jeden Lauf, Agenten-Versionen und Webhooks. Auf dem self-hosted Server fehlen geplante Läufe und Webhooks. Einen Rollback gibt es nicht als eigene Funktion (<a href="https://platform.claude.com/docs/en/managed-agents/scheduled-deployments">Scheduled Deployments</a>, <a href="https://platform.claude.com/docs/en/managed-agents/webhooks">Webhooks</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">Unterschiede</a>).</p>
 <p class="klein" lang="en">As of 29 November 2026: hosted Managed Agents (beta) has scheduled runs with a record for each run, agent versions and webhooks. The self-hosted server has no scheduled runs and no webhooks. Rollback is not a separate feature (<a href="https://platform.claude.com/docs/en/managed-agents/scheduled-deployments">scheduled deployments</a>, <a href="https://platform.claude.com/docs/en/managed-agents/webhooks">webhooks</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">differences</a>).</p>
-<p lang="de">Der MCP-Server spricht Standard-MCP. Ein späterer Managed Agent für autonome Nachtarbeit kann ihn als Quelle für Werkzeuge nutzen. Wenn wiederkehrende Aufträge zahlreich und komplex werden, ist die Entscheidung neu zu prüfen.</p>
-<p lang="en">The MCP server speaks standard MCP. A later managed agent for autonomous night work can use it as a source of tools. If recurring jobs become many and complex, check the decision again.</p>
+<p lang="de">Der MCP-Server spricht Standard-MCP. Wenn es später einen Managed Agent für autonome Nachtarbeit gibt, kann er den MCP-Server als Quelle für Werkzeuge nutzen.</p>
+<p lang="en">The MCP server speaks standard MCP. If a managed agent for autonomous night work exists later, it can use the MCP server as a source of tools.</p>
 </div>
 </section>
 <section id="schutz">
 <div class="spalte">
 <p class="etikett"><b>08</b><span lang="de">Sicherheit</span><span lang="en">Security</span></p>
-<h2><span lang="de">Absicherung des Endpunkts</span><span lang="en">Security of the endpoint</span></h2>
-<p lang="de">claude.ai muss den MCP-Server von außen erreichen. Der Server läuft hinter einem Tailscale Funnel. Zugang hat, wer die URL <code>https://&lt;PUBLIC_HOST&gt;/&lt;SECRET&gt;/mcp</code> kennt. Der Server hat nur diesen Pfad. Jede andere Anfrage bekommt 404. Die frühe Spec nannte ein Bearer-Token, der Code nutzt den Pfad.</p>
-<p lang="en">claude.ai must reach the MCP server from outside. The server runs behind a Tailscale Funnel. A person who knows the URL <code>https://&lt;PUBLIC_HOST&gt;/&lt;SECRET&gt;/mcp</code> has access. The server has only this path. Each other request gets a 404. The early spec named a bearer token, but the code uses the path.</p>
+<h2><span lang="de">Sicherheit des Endpunkts</span><span lang="en">Security of the endpoint</span></h2>
+<p lang="de">claude.ai muss den MCP-Server von außen erreichen. Der Server läuft hinter einem Tailscale Funnel. Zugang hat, wer die URL <code>https://&lt;PUBLIC_HOST&gt;/&lt;SECRET&gt;/mcp</code> kennt. Der Server hat nur diesen Pfad. Jede Anfrage an einen anderen Pfad bekommt 404. Die frühe Spec nannte einen Bearer-Token, der Code nutzt den Pfad.</p>
+<p lang="en">claude.ai must reach the MCP server from outside. The server runs behind a Tailscale Funnel. A person who knows the URL <code>https://&lt;PUBLIC_HOST&gt;/&lt;SECRET&gt;/mcp</code> has access. The server has only this path. Each request to another path gets a 404. The early spec named a bearer token, but the code uses the path.</p>
 </div>
 <figure class="bild">
-<div class="quer" tabindex="0"><svg viewBox="0 0 480 456" role="img" aria-label="Weg einer Anfrage zum Server: Funnel, Host-Prüfung, Pfad mit Secret. Danach erreicht sie die sechs Werkzeuge." data-aria-de="Weg einer Anfrage zum Server: Funnel, Host-Prüfung, Pfad mit Secret. Danach erreicht sie die sechs Werkzeuge." data-aria-en="Path of a request to the server: funnel, host check, path with secret. After that, it reaches the six tools." xmlns="http://www.w3.org/2000/svg">
+<div class="quer" tabindex="0"><svg viewBox="0 0 480 456" role="img" aria-label="Prüfungen einer Anfrage: Funnel, Host-Prüfung, Pfad mit Secret. Danach erreicht sie die sechs Werkzeuge." data-aria-de="Prüfungen einer Anfrage: Funnel, Host-Prüfung, Pfad mit Secret. Danach erreicht sie die sechs Werkzeuge." data-aria-en="Checks of a request: funnel, host check, path with secret. After that, it reaches the six tools." xmlns="http://www.w3.org/2000/svg">
 <rect x="20" y="10" width="270" height="46" rx="2" class="k "/>
 <text x="155" y="30" class="s" text-anchor="middle" lang="de">Anfrage aus dem Netz</text>
 <text x="155" y="30" class="s" text-anchor="middle" lang="en">Request from the internet</text>
@@ -617,8 +618,8 @@ RETURNING *;</code></pre>
 <rect x="20" y="244" width="270" height="46" rx="2" class="k "/>
 <text x="155" y="264" class="s" text-anchor="middle" lang="de">Pfad ist das Secret?</text>
 <text x="155" y="264" class="s" text-anchor="middle" lang="en">Path is the secret?</text>
-<text x="155" y="281" class="m" text-anchor="middle" lang="de">sonst gibt es keine Route</text>
-<text x="155" y="281" class="m" text-anchor="middle" lang="en">otherwise there is no route</text>
+<text x="155" y="281" class="m" text-anchor="middle" lang="de">sonst 404</text>
+<text x="155" y="281" class="m" text-anchor="middle" lang="en">otherwise 404</text>
 <rect x="20" y="322" width="270" height="46" rx="2" class="k gelb"/>
 <text x="155" y="342" class="s auf-gelb" text-anchor="middle" lang="de">Sechs Werkzeuge</text>
 <text x="155" y="342" class="s auf-gelb" text-anchor="middle" lang="en">Six tools</text>
@@ -645,11 +646,11 @@ RETURNING *;</code></pre>
 <text x="403" y="281" class="m" text-anchor="middle" lang="en">wrong path</text>
 <path d="M290 267 H334" class="p rot"/>
 </svg></div>
-<figcaption><span lang="de">Prüfungen einer Anfrage, bevor sie ein Werkzeug erreicht.</span><span lang="en">Checks of a request before it reaches a tool.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
+<figcaption><span lang="de">Prüfungen einer Anfrage, bevor sie ein Werkzeug erreicht.</span><span lang="en">Checks of a request before it reaches a tool.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Schritt einer Aufgabe</span><span lang="en">step of a task</span></span><span><i class="rot"></i><span lang="de">Meldung</span><span lang="en">alert</span></span></div>
 </figure>
 <div class="spalte">
 <p lang="de">Die Messung nutzte die Anwendung aus <code>mcp_server.py</code> mit dem Starlette-TestClient. Der laufende Dienst bekam keine Anfrage.</p>
-<p lang="en">The measurement used the application from <code>mcp_server.py</code> with the Starlette test client. The running service got no request.</p>
+<p lang="en">The measurement used the application from <code>mcp_server.py</code> with the Starlette test client. The live service got no request.</p>
 <div class="rolle" tabindex="0"><table class="tab"><thead><tr><th><span lang="de">Anfrage</span><span lang="en">Request</span></th><th><span lang="de">Antwort</span><span lang="en">Response</span></th></tr></thead><tbody>
 <tr><td><code>POST /mcp</code></td><td><span class="mono">404</span></td></tr>
 <tr><td><code>POST /&lt;falsch&gt;/mcp</code></td><td><span class="mono">404</span></td></tr>
@@ -660,28 +661,17 @@ RETURNING *;</code></pre>
 <li><span lang="de">Der Server hört nur auf der Loopback-Schnittstelle. Von außen kommt nur an, was der Funnel weitergibt.</span><span lang="en">The server listens only on the loopback interface. From outside, only what the funnel passes on arrives.</span></li>
 <li><span lang="de">Der Schutz gegen DNS-Rebinding erlaubt als Host nur Loopback und den öffentlichen Hostnamen. Als Origin erlaubt er nur dessen https-Adresse.</span><span lang="en">The protection against DNS rebinding allows only loopback and the public hostname as host. As origin, it allows only the https address of this hostname.</span></li>
 <li><span lang="de">Das Secret steht in keinem Log. Das Startlog nennt nur die Länge des Secrets. Ein Filter auf dem Access-Log von uvicorn ersetzt das Secret durch <code>&lt;secret&gt;</code>. Ohne diesen Filter steht das Secret bei jedem Aufruf im persistenten Journal auf der SD-Karte.</span><span lang="en">The secret is in no log. The start-up log gives only the length of the secret. A filter on the access log of uvicorn replaces the secret with <code>&lt;secret&gt;</code>. Without this filter, the secret is in the persistent journal on the SD card at each call.</span></li>
-<li><span lang="de">Die Werkzeuge nehmen nur Werte an, die ihr Schema erlaubt. Zustellweg, Aufgabenart und Figur sind Enums. Bei einem falschen Wert antwortet der Server „nichts angelegt“. In den Beschreibungen der Werkzeuge steht keine Mailadresse. Dort stehen nur Namen, die der Server selbst auflöst.</span><span lang="en">The tools accept only values that their schema allows. Delivery path, task type and voice are enums. For a wrong value, the server answers “nothing created”. No email address is in the descriptions of the tools. Only names are there, and the server resolves them itself.</span></li>
+<li><span lang="de">Die Werkzeuge nehmen nur Werte an, die ihr Schema erlaubt. Zustellweg, Aufgabenart und Figur (Rolle aus dem KI-Telefon) sind Enums. Bei einem falschen Wert antwortet der Server „nichts angelegt“. In den Beschreibungen der Werkzeuge steht keine Mailadresse. Dort stehen nur Namen, die der Server selbst auflöst.</span><span lang="en">The tools accept only values that their schema allows. Delivery path, task type and character (a role from the KI-Telefon) are enums. For a wrong value, the server answers “nothing created”. No email address is in the descriptions of the tools. Only names are there, and the server resolves them itself.</span></li>
 <li><span lang="de">Der Wächter ruft die öffentliche Adresse regelmäßig auf. Er meldet, wenn sie nicht mit 2xx antwortet.</span><span lang="en">The watchdog calls the public address at regular intervals. It reports when the address does not answer with 2xx.</span></li>
-<li><span lang="de">Im Fallback behandelt der Prompt Text aus der Websuche als Daten. Ein Link im Ergebnis bleibt nur stehen, wenn die Suche ihn selbst geliefert hat. Alle anderen Links ersetzt „[Link entfernt]“. So kann eine präparierte Seite keinen fremden Link in eine Mail bringen.</span><span lang="en">In the fallback, the prompt treats text from web search as data. A link in the result stays only if the search itself returned it. “[Link entfernt]” replaces all other links. So a prepared page cannot put a foreign link into an email.</span></li>
+<li><span lang="de">Im Fallback behandelt der Prompt Text aus der Websuche als Daten. Ein Link im Ergebnis bleibt nur stehen, wenn die Suche ihn geliefert hat. „[Link entfernt]“ ersetzt jeden anderen Link, der mit http, https oder www beginnt.</span><span lang="en">In the fallback, the prompt treats text from web search as data. A link in the result stays only if the search returned it. “[Link entfernt]” replaces each other link that starts with http, https or www.</span></li>
 </ul>
 </div>
 </section>
-<section id="mitnehmen">
 <div class="spalte">
-<p class="etikett"><b>09</b><span lang="de">Zum Mitnehmen</span><span lang="en">Takeaways</span></p>
-<h2><span lang="de">Hinweise für eigene Aufbauten</span><span lang="en">Notes for your own setups</span></h2>
-<ul class="pkt">
-<li><span lang="de">Eine Queue-Tabelle verbindet Dienste, die nichts voneinander wissen. Postgres reicht dafür, und FOR UPDATE SKIP LOCKED entscheidet, wer eine Zeile bekommt. Wenn mehrere Konsumenten eine Tabelle teilen, wählt jeder positiv seinen eigenen Wert. Eine Blockliste muss an jeder Stelle stehen.</span><span lang="en">A queue table connects services that know nothing about each other. Postgres is enough for this, and FOR UPDATE SKIP LOCKED decides who gets a row. If several consumers share a table, each one selects its own value positively. A blocklist must be in every place.</span></li>
-<li><span lang="de">Ein 202 vom Telefon heißt nur, dass es klingelt. Ob jemand das Ergebnis gehört hat, meldet das Telefon erst danach.</span><span lang="en">A 202 from the phone only means that it rings. The phone reports afterwards if anyone heard the result.</span></li>
-<li><span lang="de">Ein Fallback, der Geld kostet, braucht ein hartes Budget und eine Meldung bei jedem Fehler. Ein Fehlerpfad meldet nur, was fehlschlägt. Ein Wächter soll zusätzlich prüfen, ob erwartete Dinge noch da sind. Der Wächter selbst braucht eine eigene Meldung.</span><span lang="en">A fallback that costs money needs a hard budget and an alert for each error. An error path reports only what fails. A watchdog must also check that expected things are still there. The watchdog itself needs its own alert.</span></li>
-<li><span lang="de">Wer Antworten per Mail annimmt, kann sie über einen Token im Betreff zuordnen. Dann liest kein Modell fremde Post.</span><span lang="en">If you accept replies by email, you can match them with a token in the subject. Then no model reads mail from strangers.</span></li>
-<li><span lang="de">Ein Literal in der Funktionssignatur wird über MCP zum enum im JSON-Schema. Der Aufrufer sieht die erlaubten Werte, ohne die Beschreibung zu lesen.</span><span lang="en">A Literal in the function signature becomes an enum in the JSON schema over MCP. The caller sees the allowed values and does not need to read the description.</span></li>
-</ul>
 <p lang="de">Der Quelltext liegt auf GitHub: <a href="https://github.com/dragondiver/heim-agent">github.com/dragondiver/heim-agent</a>.</p>
 <p lang="en">The source is on GitHub: <a href="https://github.com/dragondiver/heim-agent">github.com/dragondiver/heim-agent</a>.</p>
-<footer><span lang="de">Entwurf zur Besprechung. Stand: Code auf main, 29. November 2026 (670bcb7).</span><span lang="en">Draft for discussion. Date: code on main, 29 November 2026 (670bcb7).</span></footer>
+<footer><span lang="de">Entwurf zur Besprechung. Code auf main, 29. November 2026 (670bcb7).</span><span lang="en">Draft for discussion. Code on main, 29 November 2026 (670bcb7).</span></footer>
 </div>
-</section>
 </main>
 </div>
 <script src="seite.js"></script>
