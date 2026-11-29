@@ -31,6 +31,43 @@ API = "https://api.resend.com/emails"
 USER_AGENT = "heim-agent/0.1"
 
 
+# Wer im Haus Post bekommen kann. Die Adressen stehen in der .env
+# (NOTIFY_EMAIL_FLORIAN, NOTIFY_EMAIL_KARIN) — hier stehen nur die Namen,
+# damit keine Mailadresse in einer Werkzeugbeschreibung landet und von dort
+# irgendwann in einer Antwort auftaucht.
+PERSONEN = {"florian", "karin"}
+
+
+def _domain(adresse: str) -> str:
+    """Nur die Domain fuers Log, nie die volle Adresse."""
+    return adresse.rpartition("@")[2].strip() or "?"
+
+
+def erlaubte_adressen() -> set[str]:
+    """NOTIFY_ERLAUBTE_ADRESSEN: kommagetrennt, klein geschrieben.
+
+    Leer oder nicht gesetzt heisst: keine freie Adresse erlaubt. Die Liste
+    steht nur in der .env, nie im Code oder in einer Werkzeugbeschreibung.
+    """
+    roh = os.environ.get("NOTIFY_ERLAUBTE_ADRESSEN", "")
+    return {a.strip().lower() for a in roh.split(",") if a.strip()}
+
+
+def ziel_erlaubt(ziel: str) -> bool:
+    """Darf eine Mail an dieses Ziel gehen? Die einzige Stelle, die das entscheidet.
+
+    Erlaubt ist ein Name aus PERSONEN oder eine Adresse aus der Erlaubnisliste.
+    Verglichen wird das ganze Ziel, nicht ein Teil: 'a@x.de, b@y.de' steht nie
+    auf der Liste und kommt deshalb nicht durch.
+    """
+    ziel = (ziel or "").strip().lower()
+    if not ziel:
+        return False
+    if "@" in ziel:
+        return ziel in erlaubte_adressen()
+    return ziel in PERSONEN
+
+
 def empfaenger(wunsch: str) -> str:
     """Aus 'florian', 'karin' oder einer Adresse eine Mailadresse machen.
 
@@ -39,6 +76,14 @@ def empfaenger(wunsch: str) -> str:
     Unbekannter Name ohne @: leer, der Aufrufer meldet das.
     """
     if "@" in wunsch:
+        # Letzte Sperre vor Resend: Auch wer deliver.py umgeht, kommt mit
+        # einer fremden Adresse nicht bis zum Versand.
+        if not ziel_erlaubt(wunsch):
+            log.warning(
+                "Adresse nicht in NOTIFY_ERLAUBTE_ADRESSEN (Domain %s) — kein Versand",
+                _domain(wunsch),
+            )
+            return ""
         return wunsch.strip()
     if wunsch:
         aus_env = os.environ.get(f"NOTIFY_EMAIL_{wunsch.strip().upper()}", "")
