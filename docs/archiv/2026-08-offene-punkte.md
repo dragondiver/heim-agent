@@ -245,7 +245,7 @@ soll sich sperren lassen, ohne dort die Anmeldung mitzureissen). Dann in die
 `.env` auf raspi-agent:
 
     RESEND_API_KEY=re_...
-    NOTIFY_EMAIL=florianhuber1963@gmail.com
+    NOTIFY_EMAIL=fl...@gmail.com
 
 Ohne den Schluessel stellt der Worker gar nichts zu, weder Mail noch
 Rueckruf-Fallback. Erst eintragen, dann `heim-worker` aktivieren.
