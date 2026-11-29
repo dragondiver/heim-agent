@@ -32,7 +32,9 @@ Welche gilt, entscheidet die `.env` beim Start.
 | OAuth | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_SUBJECTS`, `MCP_PUBLIC_HOST` gesetzt | `/mcp` |
 
 - Ist `OIDC_ISSUER` gesetzt, gilt OAuth, auch wenn `MCP_SECRET` noch drinsteht.
-  Der Server schreibt das beim Start ins Log.
+  Der Server schreibt das beim Start ins Log. Der Watchdog wendet dieselbe
+  Regel an (`oidc.betrieb`). Nur Leerraum zählt als nicht gesetzt.
+- `OIDC_ISSUER` muss mit `https://` beginnen, sonst startet der Server nicht.
 - Ist `OIDC_ISSUER` gesetzt und `OIDC_AUDIENCE`, `OIDC_SUBJECTS` oder
   `MCP_PUBLIC_HOST` leer, startet der Server nicht. Ohne Audience und
   Benutzer-ID nähme er jedes Token der Instanz an.
@@ -115,17 +117,23 @@ entfernt, wenn beide Server stabil auf OAuth laufen.
 
 ## Watchdog
 
-`watchdog.py` prüft jeden Connector je nach Betriebsart:
+`watchdog.py` prüft jeden Connector nach derselben Regel wie der Server:
 
-- Mit gesetztem Secret wie bisher: Anfrage an den geheimen Pfad.
-- Ohne Secret, mit Host und Aussteller: POST auf den öffentlichen Pfad ohne
-  Token. Erwartet wird 401 mit `resource_metadata` im `WWW-Authenticate`, und
-  die Metadaten müssen den Aussteller nennen. Der Pfad ist `/mcp` für
-  `home-mcp` und `/sprachkurs/mcp` für den Sprachkurs. Einen Werkzeugaufruf
-  prüft der Watchdog nicht, dafür bräuchte er ein Token.
+- Aussteller gesetzt: OAuth-Prüfung, auch wenn das Secret noch in der `.env`
+  steht. POST auf den öffentlichen Pfad ohne Token. Erwartet wird 401 mit
+  `resource_metadata` im `WWW-Authenticate`, und die Metadaten müssen den
+  Aussteller nennen. Redirects folgt der Watchdog nicht, ein Redirect ist ein
+  Befund. Der Pfad ist `/mcp` für `home-mcp` und `/sprachkurs/mcp` für den
+  Sprachkurs. Einen Werkzeugaufruf prüft der Watchdog nicht, dafür bräuchte er
+  ein Token. Beginnt der Aussteller nicht mit `https://`, gibt es einen Befund
+  und keine Anfrage.
+- Kein Aussteller, Secret gesetzt: Anfrage an den geheimen Pfad wie bisher.
+- Beides leer: nichts zu prüfen.
 
-Den Aussteller liest er aus `OIDC_ISSUER`, für den Sprachkurs zuerst aus
-`SPRACHKURS_MCP_OIDC_ISSUER`.
+Für `home-mcp` entscheidet `OIDC_ISSUER`. Für den Sprachkurs entscheidet
+`SPRACHKURS_MCP_OIDC_ISSUER` gegenüber `SPRACHKURS_MCP_SECRET`. Das allgemeine
+`OIDC_ISSUER` stellt den Sprachkurs nicht um, solange `SPRACHKURS_MCP_SECRET`
+gesetzt ist. Erst wenn das Secret leer ist, gilt es als Rückfall.
 
 ## Wenn die Anmeldung abgelaufen ist
 

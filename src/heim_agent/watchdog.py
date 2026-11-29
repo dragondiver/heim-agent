@@ -34,7 +34,7 @@ from typing import Any
 
 import psycopg
 
-from heim_agent import db, deliver, notify, routine
+from heim_agent import db, deliver, notify, oidc, routine
 
 log = logging.getLogger("watchdog")
 
@@ -68,7 +68,8 @@ def _mcp(
     secret_env: str = "MCP_SECRET",
     marker: str = "MCP",
     pfad: str = "/mcp",
-    issuer_envs: tuple[str, ...] = ("OIDC_ISSUER",),
+    issuer_env: str = "OIDC_ISSUER",
+    issuer_fallback_env: str | None = None,
 ) -> str | None:
     """Antwortet der Connector auf der Adresse, die claude.ai kennt?
 
@@ -80,18 +81,30 @@ def _mcp(
     MCP-Connectoren gibt (Recherche und Sprachkurs) — derselbe Ausfallmodus
     kann beide treffen, und beide sollen denselben Notnagel haben.
 
-    Zwei Arten je Connector (#64): Ist das Secret gesetzt, wird der geheime
-    Pfad angefragt. Sonst, mit Host und Aussteller, wird der OAuth-Connector
-    geprueft (_mcp_oauth). pfad ist der oeffentliche Pfad im OAuth-Fall.
+    Zwei Arten je Connector (#64), gewaehlt nach derselben Regel wie im
+    Server (oidc.betrieb): Ist issuer_env gesetzt, laeuft der Connector mit
+    OAuth und wird so geprueft (_mcp_oauth), auch wenn das Secret noch in der
+    .env steht. Sonst gilt bei gesetztem Secret der geheime Pfad.
+    issuer_fallback_env wird nur gelesen, wenn auch kein Secret gesetzt ist.
+    pfad ist der oeffentliche Pfad im OAuth-Fall.
     """
     host = os.environ.get(host_env, "")
-    secret = os.environ.get(secret_env, "")
+    secret = os.environ.get(secret_env, "").strip()
     if not host:
         return None  # nicht konfiguriert ist kein Ausfall
-    if not secret:
-        issuer = next((v for e in issuer_envs if (v := os.environ.get(e, "").strip())), "")
-        if not issuer:
-            return None
+    issuer = os.environ.get(issuer_env, "").strip()
+    if not issuer and not secret and issuer_fallback_env:
+        issuer = os.environ.get(issuer_fallback_env, "").strip()
+    art = oidc.betrieb(issuer, secret)
+    if art is None:
+        return None
+    if art == "oauth":
+        if not oidc.issuer_ist_https(issuer):
+            return (
+                f"Der {marker}-Connector wird nicht geprueft: der Aussteller "
+                f"({issuer_env}) beginnt nicht mit https://. Der Server selbst "
+                "startet damit auch nicht.\n\nPruefen: die .env auf dem Pi."
+            )
         return _mcp_oauth(host, pfad, issuer.rstrip("/"), marker, host_env)
     url = f"https://{host}/{secret}/mcp"
     daten = _INIT_ANFRAGE
@@ -137,6 +150,23 @@ _KOPF = {
     "Content-Type": "application/json",
     "Accept": "application/json, text/event-stream",
 }
+
+
+class _KeinRedirect(urllib.request.HTTPRedirectHandler):
+    """Ein Redirect ist ein Befund, kein Weg. Sonst wuerde der Waechter einer
+    Weiterleitung folgen, wohin auch immer sie zeigt."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002
+        return None  # urllib wirft dann HTTPError mit dem 3xx-Code
+
+
+_opener = urllib.request.build_opener(_KeinRedirect)
+
+
+def _oeffnen(req: urllib.request.Request, timeout: float):
+    return _opener.open(req, timeout=timeout)
+
+
 _RESOURCE_METADATA = re.compile(r'resource_metadata="([^"]+)"')
 
 
@@ -158,7 +188,7 @@ def _mcp_oauth(host: str, pfad: str, issuer: str, marker: str, host_env: str) ->
     )
     kopf = ""
     try:
-        with urllib.request.urlopen(req, timeout=20) as antwort:
+        with _oeffnen(req, timeout=20) as antwort:
             grund = f"Antwort {antwort.status} ohne Token (erwartet: 401)"
     except urllib.error.HTTPError as e:
         if e.code == 401:
@@ -196,7 +226,7 @@ def _metadaten_pruefen(url: str, host: str, issuer: str) -> str:
         return "resource_metadata zeigt auf einen anderen Host"
     req = urllib.request.Request(url, headers={"User-Agent": notify.USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=20) as antwort:
+        with _oeffnen(req, timeout=20) as antwort:
             meta = json.loads(antwort.read())
     except urllib.error.HTTPError as e:
         return f"Metadaten: Antwort {e.code}"
@@ -311,7 +341,8 @@ def pruefe(conn: psycopg.Connection) -> list[tuple[str, str]]:
                 "Sprachkurs-MCP",
                 # Der Funnel schneidet /sprachkurs ab, von aussen steht es davor.
                 pfad="/sprachkurs/mcp",
-                issuer_envs=("SPRACHKURS_MCP_OIDC_ISSUER", "OIDC_ISSUER"),
+                issuer_env="SPRACHKURS_MCP_OIDC_ISSUER",
+                issuer_fallback_env="OIDC_ISSUER",
             ),
         ),
         ("wd_liegengeblieben", lambda: _liegengeblieben(conn)),

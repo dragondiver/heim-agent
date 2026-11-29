@@ -334,8 +334,9 @@ def betriebsart(env: dict[str, str] | None = None) -> tuple[str, oidc.OidcConfig
         config = oidc.config_aus_env(env)
     except oidc.OidcKonfigFehler as e:
         raise SystemExit(f"home-mcp startet nicht: {e}") from e
-    secret = env.get("MCP_SECRET", "")
-    if config is not None:
+    secret = env.get("MCP_SECRET", "").strip()
+    if oidc.betrieb(env.get("OIDC_ISSUER", ""), secret) == "oauth":
+        assert config is not None
         if not env.get("MCP_PUBLIC_HOST", ""):
             raise SystemExit(
                 "home-mcp startet nicht: OIDC_ISSUER ist gesetzt, MCP_PUBLIC_HOST fehlt. "
@@ -346,7 +347,7 @@ def betriebsart(env: dict[str, str] | None = None) -> tuple[str, oidc.OidcConfig
                 "OIDC_ISSUER und MCP_SECRET sind gesetzt: OAuth gilt, das Secret wird ignoriert"
             )
         return "oauth", config
-    if not secret:
+    if oidc.betrieb("", secret) is None:
         raise SystemExit(
             "home-mcp startet nicht: weder OIDC_ISSUER (OAuth) noch MCP_SECRET (geheimer Pfad) "
             "ist gesetzt. Einen von beiden in die .env eintragen, siehe docs/zitadel.md."
@@ -404,7 +405,7 @@ def main() -> None:
         server = oauth_server_bauen(config, public_host)
         app = app_bauen(server, OAUTH_PFAD, public_host)
     else:
-        secret = os.environ["MCP_SECRET"]
+        secret = os.environ["MCP_SECRET"].strip()
         # Kein Stueck des Secrets ins Log — der geheime Pfad ist die einzige
         # Zugangskontrolle, und Logs wandern leichter als gedacht (sprachkurs#24).
         log.info(

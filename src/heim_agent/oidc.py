@@ -38,6 +38,24 @@ class OidcConfig:
     subjects: frozenset[str]
 
 
+def betrieb(issuer: str, secret: str) -> str | None:
+    """Die eine Regel, nach der Server und Waechter die Betriebsart waehlen.
+
+    "oauth", wenn der Aussteller gesetzt ist (auch wenn das Secret noch
+    daneben steht), sonst "secret", wenn das Secret gesetzt ist, sonst None.
+    Nur Leerraum zaehlt als nicht gesetzt.
+    """
+    if issuer.strip():
+        return "oauth"
+    if secret.strip():
+        return "secret"
+    return None
+
+
+def issuer_ist_https(issuer: str) -> bool:
+    return issuer.strip().lower().startswith("https://")
+
+
 def config_aus_env(env: dict[str, str] | None = None) -> OidcConfig | None:
     """Liest OIDC_ISSUER, OIDC_AUDIENCE und OIDC_SUBJECTS.
 
@@ -50,6 +68,11 @@ def config_aus_env(env: dict[str, str] | None = None) -> OidcConfig | None:
     issuer = env.get("OIDC_ISSUER", "").strip().rstrip("/")
     if not issuer:
         return None
+    if not issuer_ist_https(issuer):
+        raise OidcKonfigFehler(
+            "OIDC_ISSUER muss mit https:// beginnen. Ueber eine unverschluesselte "
+            "Adresse liessen sich die Schluessel zur Token-Pruefung unterschieben."
+        )
     audience = env.get("OIDC_AUDIENCE", "").strip()
     subjects = frozenset(s.strip() for s in env.get("OIDC_SUBJECTS", "").split(",") if s.strip())
     fehlt = [
@@ -92,7 +115,8 @@ class OidcVerifier:
                 audience=self._config.audience,
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
-        except jwt.PyJWTError as e:
+        except Exception as e:  # noqa: BLE001 — jeder Fehler beim Schluesselabruf oder
+            # Dekodieren (kaputtes JWKS, Netz, ...) heisst abgelehnt, nie 500.
             log.warning("Token abgelehnt: %s", type(e).__name__)
             return None
         sub = str(claims["sub"])

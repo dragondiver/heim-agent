@@ -94,6 +94,27 @@ def test_pflichtfeld_fehlt(verifier, privat, feld):
     assert verifier.pruefen(_token(privat, **{feld: None})) is None
 
 
+class _KaputterClient:
+    def __init__(self, fehler):
+        self.fehler = fehler
+
+    def get_signing_key_from_jwt(self, token):
+        raise self.fehler
+
+
+@pytest.mark.parametrize(
+    "fehler", [ValueError("kein JSON"), json.JSONDecodeError("x", "", 0), OSError("Netz")]
+)
+def test_kaputter_schluesselabruf_ist_abgelehnt_nicht_500(config, privat, fehler, caplog):
+    caplog.set_level(logging.WARNING)
+    v = oidc.OidcVerifier(config, jwks_client=_KaputterClient(fehler))
+    token = _token(privat)
+    assert v.pruefen(token) is None
+    assert asyncio.run(v.verify_token(token)) is None
+    assert type(fehler).__name__ in caplog.text
+    assert token not in caplog.text
+
+
 def test_kaputtes_token(verifier):
     assert verifier.pruefen("das-ist-kein-jwt") is None
     assert verifier.pruefen("") is None
@@ -166,6 +187,15 @@ def test_config_vollstaendig():
 
 
 @pytest.mark.parametrize(
+    "issuer", ["http://zitadel.example.test", "zitadel.example.test", "ftp://x"]
+)
+def test_config_issuer_ohne_https_verweigert(issuer):
+    env = {"OIDC_ISSUER": issuer, "OIDC_AUDIENCE": "x", "OIDC_SUBJECTS": "a"}
+    with pytest.raises(oidc.OidcKonfigFehler, match="https://"):
+        oidc.config_aus_env(env)
+
+
+@pytest.mark.parametrize(
     "env, fehlt",
     [
         ({"OIDC_ISSUER": ISSUER, "OIDC_SUBJECTS": "a"}, "OIDC_AUDIENCE"),
@@ -196,6 +226,16 @@ def test_betriebsart_oauth():
 
 def test_betriebsart_secret():
     assert srv.betriebsart({"MCP_SECRET": "s"}) == ("secret", None)
+
+
+def test_secret_nur_leerraum_zaehlt_als_nicht_gesetzt():
+    with pytest.raises(SystemExit, match="weder OIDC_ISSUER"):
+        srv.betriebsart({"MCP_SECRET": "  \t "})
+    assert srv.betriebsart({"MCP_SECRET": " s "}) == ("secret", None)
+
+
+def test_oauth_gewinnt_auch_gegen_leeres_secret():
+    assert srv.betriebsart({**OAUTH_ENV, "MCP_SECRET": "  "})[0] == "oauth"
 
 
 def test_start_ohne_beides_scheitert():

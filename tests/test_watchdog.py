@@ -7,6 +7,7 @@ nie ankam.
 
 import json
 import urllib.error
+import urllib.request
 from typing import Any
 
 import pytest
@@ -227,7 +228,7 @@ def oauth_env(monkeypatch, kein_mcp):
 def test_oauth_connector_in_ordnung(db, monkeypatch, oauth_env):
     _puls(db, 1)
     fake, urls = _oauth_fake("/mcp")
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     assert watchdog.pruefe(db) == []
     # ohne Token, und nie mit dem Secret-Pfad
     assert all(auth is None for _, _, auth in urls)
@@ -248,7 +249,7 @@ def test_oauth_connector_in_ordnung(db, monkeypatch, oauth_env):
 def test_oauth_connector_fehler(db, monkeypatch, oauth_env, fehler, erwartet):
     _puls(db, 1)
     fake, _ = _oauth_fake("/mcp", **fehler)
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     befunde = dict(watchdog.pruefe(db))
     assert erwartet in befunde["wd_mcp"]
     # im OAuth-Fall keine Hinweise mehr auf das Secret
@@ -262,14 +263,14 @@ def test_oauth_connector_nicht_erreichbar(db, monkeypatch, oauth_env):
     def fake(req, timeout=None):
         raise urllib.error.URLError("kein Netz")
 
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     assert "nicht erreichbar" in dict(watchdog.pruefe(db))["wd_mcp"]
 
 
 def test_oauth_metadaten_auf_fremdem_host_werden_nicht_abgerufen(db, monkeypatch, oauth_env):
     _puls(db, 1)
     fake, urls = _oauth_fake("/mcp", kopf='Bearer resource_metadata="https://boese.example.test/x"')
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     assert "anderen Host" in dict(watchdog.pruefe(db))["wd_mcp"]
     assert len(urls) == 1
 
@@ -278,7 +279,7 @@ def test_oauth_ohne_issuer_ist_nicht_konfiguriert(db, monkeypatch, oauth_env):
     """Host ohne Secret und ohne Aussteller: nichts zu pruefen, kein Alarm."""
     _puls(db, 1)
     monkeypatch.delenv("OIDC_ISSUER")
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(watchdog, "_oeffnen", lambda *a, **k: 1 / 0)
     assert watchdog.pruefe(db) == []
 
 
@@ -287,7 +288,7 @@ def test_sprachkurs_oauth_nutzt_den_oeffentlichen_pfad(db, monkeypatch, kein_mcp
     monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
     monkeypatch.setenv("OIDC_ISSUER", ISSUER)
     fake, urls = _oauth_fake("/sprachkurs/mcp")
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     assert watchdog.pruefe(db) == []
     assert urls[0][1] == f"https://{HOST}/sprachkurs/mcp"
 
@@ -300,23 +301,163 @@ def test_sprachkurs_eigener_aussteller_hat_vorrang(db, monkeypatch, kein_mcp):
     monkeypatch.setenv("SPRACHKURS_MCP_OIDC_ISSUER", ISSUER)
     monkeypatch.setenv("OIDC_ISSUER", "https://anderer.example.test")
     fake, _ = _oauth_fake("/sprachkurs/mcp")
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     assert watchdog.pruefe(db) == []
 
 
-def test_secret_gesetzt_behaelt_die_alte_pruefung(db, monkeypatch, oauth_env):
-    """Mit Secret gilt die Pruefung auf den geheimen Pfad, auch wenn OIDC_ISSUER steht."""
-    _puls(db, 1)
-    monkeypatch.setenv("MCP_SECRET", "geheim123")
+def _urls_sammeln(monkeypatch):
     urls = []
 
-    def fake(req, timeout=None):
-        urls.append(req.full_url)
+    def alt(req, timeout=None):
+        urls.append(("secret", req.full_url))
         return _Antwort()
 
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
+    fake, oauth_urls = _oauth_fake("/mcp")
+
+    def neu(req, timeout=None):
+        urls.append(("oauth", req.full_url))
+        return fake(req, timeout)
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", alt)
+    monkeypatch.setattr(watchdog, "_oeffnen", neu)
+    return urls
+
+
+@pytest.mark.parametrize(
+    "issuer, secret, erwartet",
+    [
+        (ISSUER, "", "oauth"),
+        (ISSUER, "geheim123", "oauth"),  # OAuth gewinnt, wie im Server
+        ("", "geheim123", "secret"),
+        ("  ", "geheim123", "secret"),
+        (ISSUER, "   ", "oauth"),
+        ("", "", None),
+        ("", "  ", None),
+    ],
+)
+def test_home_connector_art_folgt_der_regel_des_servers(
+    db, monkeypatch, kein_mcp, issuer, secret, erwartet
+):
+    _puls(db, 1)
+    monkeypatch.setenv("MCP_PUBLIC_HOST", HOST)
+    monkeypatch.setenv("OIDC_ISSUER", issuer)
+    monkeypatch.setenv("MCP_SECRET", secret)
+    urls = _urls_sammeln(monkeypatch)
     assert watchdog.pruefe(db) == []
-    assert urls == [f"https://{HOST}/geheim123/mcp"]
+    if erwartet is None:
+        assert urls == []
+    else:
+        assert {art for art, _ in urls} == {erwartet}
+    if erwartet == "secret":
+        assert urls == [("secret", f"https://{HOST}/geheim123/mcp")]
+
+
+@pytest.mark.parametrize(
+    "eigener, allgemein, secret, erwartet",
+    [
+        (ISSUER, "", "", "oauth"),
+        (ISSUER, "", "geheim456", "oauth"),  # eigener Aussteller gewinnt gegen das Secret
+        ("", ISSUER, "geheim456", "secret"),  # allgemeines OIDC_ISSUER stellt nicht um
+        ("", ISSUER, "", "oauth"),  # ohne Secret gilt der Rueckfall
+        ("", "", "geheim456", "secret"),
+        ("", "", "", None),
+        ("", ISSUER, "  ", "oauth"),
+    ],
+)
+def test_sprachkurs_art_entscheidet_der_eigene_aussteller(
+    db, monkeypatch, kein_mcp, eigener, allgemein, secret, erwartet
+):
+    _puls(db, 1)
+    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
+    monkeypatch.setenv("SPRACHKURS_MCP_OIDC_ISSUER", eigener)
+    monkeypatch.setenv("OIDC_ISSUER", allgemein)
+    monkeypatch.setenv("SPRACHKURS_MCP_SECRET", secret)
+    urls = []
+    fake, _ = _oauth_fake("/sprachkurs/mcp")
+
+    def alt(req, timeout=None):
+        urls.append(("secret", req.full_url))
+        return _Antwort()
+
+    def neu(req, timeout=None):
+        urls.append(("oauth", req.full_url))
+        return fake(req, timeout)
+
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", alt)
+    monkeypatch.setattr(watchdog, "_oeffnen", neu)
+    assert watchdog.pruefe(db) == []
+    if erwartet is None:
+        assert urls == []
+    else:
+        assert {art for art, _ in urls} == {erwartet}
+
+
+@pytest.mark.parametrize(
+    "env, marke",
+    [
+        ({"MCP_PUBLIC_HOST": HOST, "OIDC_ISSUER": "http://zitadel.example.test"}, "wd_mcp"),
+        (
+            {
+                "SPRACHKURS_MCP_PUBLIC_HOST": HOST,
+                "SPRACHKURS_MCP_OIDC_ISSUER": "http://zitadel.example.test",
+                "SPRACHKURS_MCP_SECRET": "geheim456",
+            },
+            "wd_mcp_sprachkurs",
+        ),
+    ],
+)
+def test_aussteller_ohne_https_ist_ein_befund_ohne_anfrage(db, monkeypatch, kein_mcp, env, marke):
+    _puls(db, 1)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(watchdog, "_oeffnen", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
+    befunde = dict(watchdog.pruefe(db))
+    assert "https://" in befunde[marke]
+
+
+@pytest.mark.parametrize("fehler", [{"status": 302}, {"meta_status": 301}])
+def test_redirect_ist_ein_befund(db, monkeypatch, oauth_env, fehler):
+    _puls(db, 1)
+    fake, urls = _oauth_fake("/mcp", **fehler)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
+    befund = dict(watchdog.pruefe(db))["wd_mcp"]
+    assert "30" in befund
+
+
+def test_opener_folgt_keinem_redirect():
+    """Echter Server, der weiterleitet: der Opener des Waechters liefert den
+    3xx als Fehler, statt der Weiterleitung zu folgen."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    besucht = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            besucht.append(self.path)
+            if self.path == "/a":
+                self.send_response(302)
+                self.send_header("Location", "/b")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/a")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            watchdog._oeffnen(req, timeout=5)
+        assert e.value.code == 302
+        assert besucht == ["/a"]
+    finally:
+        srv.shutdown()
 
 
 # --- Liegengebliebenes ------------------------------------------------------
