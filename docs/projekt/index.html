@@ -252,18 +252,10 @@ RETURNING *;</code></pre>
 <li><span lang="de">Es gibt kein Cron-Feld. Wer eine Wiederholung erledigt, legt die nächste mit scheduled_for an.</span><span lang="en">There is no cron field. Whoever finishes a repeat creates the next one with scheduled_for.</span></li>
 </ul>
 <h3><span lang="de">Zwei Konsumenten</span><span lang="en">Two consumers</span></h3>
-<p lang="de">Seit der Sprachkurs-Auswertung teilen sich zwei Auslöser die Tabelle. Der eine macht Recherchen, der andere wertet Französisch-Sitzungen einer Lernenden in der Familie aus. Jeder wählt über die Spalte <code>konsument</code> nur seine eigenen Zeilen aus (positive Selektion).</p>
-<p lang="en">Since the language-course evaluation arrived, two triggers share the table. One does research, the other evaluates French sessions by a learner in the family. Each one selects only its own rows through the column <code>konsument</code> (positive selection).</p>
+<p lang="de">Seit der Sprachkurs-Auswertung teilen sich zwei Auslöser die Tabelle. Der eine macht Recherchen, der andere wertet Französisch-Sitzungen einer Lernenden in der Familie aus. Jeder wählt über die Spalte <code>konsument</code> nur seine eigenen Zeilen aus (positive Selektion). Nur <code>deliver.py</code> filtert nicht, weil die Zustellung für beide gilt.</p>
+<p lang="en">Since the language-course evaluation arrived, two triggers share the table. One does research, the other evaluates French sessions by a learner in the family. Each one selects only its own rows through the column <code>konsument</code> (positive selection). Only <code>deliver.py</code> does not filter, because delivery applies to both.</p>
 <p lang="de">Eine Blockliste („alles außer sprachkurs“) müsste an jeder Stelle gepflegt werden, die Aufgaben auswählt. Vergisst man eine, greift an genau dieser Stelle der falsche Agent zu. Die Spalte kam später mit einem Vorgabewert dazu, und alle älteren Zeilen gehören dem ersten Konsumenten.</p>
 <p lang="en">A blocklist (“everything except sprachkurs”) would have to be maintained in every place that selects tasks. If one is forgotten, the wrong agent gets in at exactly that place. The column was added later with a default value, and all older rows belong to the first consumer.</p>
-<div class="rolle" tabindex="0"><table class="tab"><thead><tr><th><span lang="de">Stelle</span><span lang="en">Place</span></th><th><span lang="de">Filter auf konsument</span><span lang="en">Filter on konsument</span></th></tr></thead><tbody>
-<tr><td><code>routine.kandidaten()</code></td><td><span lang="de">Parameter, Vorgabe heim-agent; der Sprachkurs übergibt seinen Wert</span><span lang="en">parameter, default heim-agent; the language course passes its own value</span></td></tr>
-<tr><td><code>queue.claim_task()</code></td><td><span lang="de">fest heim-agent</span><span lang="en">hard-coded heim-agent</span></td></tr>
-<tr><td><code>list_tasks() · count_tasks()</code></td><td><span lang="de">fest heim-agent</span><span lang="en">hard-coded heim-agent</span></td></tr>
-<tr><td><code>get_task() · complete_task() · cancel_task() · fail_task()</code></td><td><span lang="de">Parameter, Vorgabe heim-agent</span><span lang="en">parameter, default heim-agent</span></td></tr>
-<tr><td><code>deliver.py</code></td><td><span lang="de">kein Filter, weil die Zustellung für alle gilt</span><span lang="en">no filter, because delivery applies to all</span></td></tr>
-<tr><td><code>antwort.py</code></td><td><span lang="de">findet Aufgaben beider Konsumenten und wählt den Weg nach konsument</span><span lang="en">finds tasks of both consumers and picks the route by konsument</span></td></tr>
-</tbody></table></div>
 <p class="klein"><span lang="de">Der zweite MCP-Server läuft mit einem eigenen Datenbankbenutzer und eigener Konfiguration, die nicht aus der des Heim-Agenten kopiert werden darf.</span><span lang="en">The second MCP server runs under its own database user and its own configuration, which must not be copied from the home agent’s.</span></p>
 </div>
 </section>
@@ -482,55 +474,8 @@ RETURNING *;</code></pre>
 <tr><td><code>wd_mcp_sprachkurs</code></td><td><span lang="de">dasselbe für den zweiten MCP-Server</span><span lang="en">the same for the second MCP server</span></td></tr>
 <tr><td><code>wd_liegengeblieben</code></td><td><span lang="de">ein fertiges Ergebnis nach allen Versuchen noch nicht zugestellt ist</span><span lang="en">a finished result is still undelivered after all attempts</span></td></tr>
 </tbody></table></div>
-<h3><span lang="de">Ausfall des Wächters</span><span lang="en">When the watchdog fails</span></h3>
-</div>
-<figure class="bild">
-<div class="quer" tabindex="0"><svg viewBox="0 0 480 360" role="img" aria-label="Wer bewacht wen: der Worker schreibt den Puls, der Wächter prüft ihn, und fällt der Wächter selbst aus, meldet systemd über eine eigene Einheit per Mail." data-aria-de="Wer bewacht wen: der Worker schreibt den Puls, der Wächter prüft ihn, und fällt der Wächter selbst aus, meldet systemd über eine eigene Einheit per Mail." data-aria-en="Who watches whom: the worker writes the pulse, the watchdog checks it, and if the watchdog itself fails, systemd sends an email through a separate unit." xmlns="http://www.w3.org/2000/svg">
-<rect x="30" y="10" width="260" height="56" rx="2" class="k "/>
-<text x="160" y="34" class="s" text-anchor="middle" lang="de">Worker</text>
-<text x="160" y="34" class="s" text-anchor="middle" lang="en">Worker</text>
-<text x="160" y="53" class="m" text-anchor="middle" lang="de">schreibt jede Minute einen Puls</text>
-<text x="160" y="53" class="m" text-anchor="middle" lang="en">writes a pulse every minute</text>
-<rect x="30" y="100" width="260" height="56" rx="2" class="k rot"/>
-<text x="160" y="124" class="s rot" text-anchor="middle" lang="de">Wächter</text>
-<text x="160" y="124" class="s rot" text-anchor="middle" lang="en">Watchdog</text>
-<text x="160" y="143" class="m" text-anchor="middle" lang="de">Timer, alle 10 Minuten</text>
-<text x="160" y="143" class="m" text-anchor="middle" lang="en">timer, every 10 minutes</text>
-<rect x="30" y="200" width="260" height="56" rx="2" class="k "/>
-<text x="160" y="224" class="s" text-anchor="middle" lang="de">systemd OnFailure</text>
-<text x="160" y="224" class="s" text-anchor="middle" lang="en">systemd OnFailure</text>
-<text x="160" y="243" class="m" text-anchor="middle" lang="de">falls der Wächter selbst stirbt</text>
-<text x="160" y="243" class="m" text-anchor="middle" lang="en">if the watchdog itself dies</text>
-<rect x="30" y="290" width="260" height="56" rx="2" class="k rot"/>
-<text x="160" y="314" class="s rot" text-anchor="middle" lang="de">heim-alarm</text>
-<text x="160" y="314" class="s rot" text-anchor="middle" lang="en">heim-alarm</text>
-<text x="160" y="333" class="m" text-anchor="middle" lang="de">winzig, ohne Datenbank</text>
-<text x="160" y="333" class="m" text-anchor="middle" lang="en">tiny, no database</text>
-<rect x="320" y="190" width="140" height="56" rx="2" class="k "/>
-<text x="390" y="214" class="s" text-anchor="middle" lang="de">Mail</text>
-<text x="390" y="214" class="s" text-anchor="middle" lang="en">Email</text>
-<text x="390" y="233" class="m" text-anchor="middle" lang="de">Resend</text>
-<text x="390" y="233" class="m" text-anchor="middle" lang="en">Resend</text>
-<path d="M160 66 V98" class="p "/>
-<text x="170" y="86" class="m" text-anchor="start" lang="de">Puls</text>
-<text x="170" y="86" class="m" text-anchor="start" lang="en">pulse</text>
-<path d="M290 128 H390 V188" class="p rot"/>
-<text x="300" y="119" class="m rot" text-anchor="start" lang="de">Befund, höchstens 1×/h</text>
-<text x="300" y="119" class="m rot" text-anchor="start" lang="en">finding, at most 1×/h</text>
-<path d="M160 156 V198" class="p rot"/>
-<path d="M160 256 V288" class="p rot"/>
-<path d="M290 318 H390 V248" class="p rot"/>
-<text x="300" y="336" class="m rot" text-anchor="start" lang="de">bis zu 5 Versuche</text>
-<text x="300" y="336" class="m rot" text-anchor="start" lang="en">up to 5 attempts</text>
-</svg></div>
-<figcaption><span lang="de">Kette der Überwachung. Jede Stufe geht davon aus, dass die vorige ausfallen kann.</span><span lang="en">Chain of monitoring. Each stage assumes that the one before it can fail.</span><span class="nur-schmal" lang="de"> Seitlich wischen.</span><span class="nur-schmal" lang="en"> Swipe sideways.</span></figcaption><div class="legende"><span><i></i><span lang="de">Weg einer Aufgabe</span><span lang="en">path of a task</span></span><span><i class="rot"></i><span lang="de">was laut wird</span><span lang="en">what gets loud</span></span></div>
-</figure>
-<div class="spalte">
-<ul class="pkt">
-<li><span lang="de">Es gibt höchstens eine Mail pro Stunde und Befund, sonst werden Alarme ignoriert. Sobald ein Befund verschwindet, kommt genau eine Entwarnung.</span><span lang="en">There is at most one email per hour and finding, otherwise alarms get ignored. As soon as a finding disappears, exactly one all-clear is sent.</span></li>
-<li><span lang="de">Fällt der Wächter selbst aus, startet systemd über OnFailure= die Einheit heim-alarm. Sie braucht keine Datenbank, weil sie läuft, wenn schon etwas anderes ausgefallen ist. Sie versucht die Mail fünfmal, mit Pausen von 30, 60, 120 und 240 Sekunden, und endet danach mit einem Fehler.</span><span lang="en">If the watchdog itself fails, systemd starts the unit heim-alarm through OnFailure=. It needs no database, because it runs when something else has already failed. It tries to send the email five times, pausing 30, 60, 120 and 240 seconds, and then ends with an error.</span></li>
-<li><span lang="de">Verliert der Worker die Datenbankverbindung, beenden Keepalives und ein statement_timeout von 60 Sekunden die Anfrage nach ein bis zwei Minuten mit einem Fehler, und die Schleife verbindet neu. Der Worker löst dabei keinen Alarm aus. Der Wächter meldet sich, wenn der Puls ausbleibt.</span><span lang="en">If the worker loses its database connection, keepalives and a statement_timeout of 60 seconds end the request with an error after one to two minutes, and the loop reconnects. The worker raises no alarm at that point. The watchdog reports when the pulse stops.</span></li>
-</ul>
+<p lang="de">Fällt der Wächter selbst aus, startet systemd über <code>OnFailure=</code> die Einheit <code>heim-alarm</code>, die ohne Datenbank eine Mail schickt.</p>
+<p lang="en">If the watchdog itself fails, systemd starts the unit <code>heim-alarm</code> through <code>OnFailure=</code>, which sends an email without needing the database.</p>
 <h3><span lang="de">Fallback im Worker</span><span lang="en">Fallback in the worker</span></h3>
 <p lang="de">Der Worker feuert die Routine für jede fällige Aufgabe. Je Aufgabe gilt danach eine Sperre von zehn Minuten, damit dieselbe Aufgabe nicht jede Minute eine neue Sitzung startet. Neue Aufgaben laufen sofort an. Nach drei Schüssen feuert der Worker nicht mehr. Steht die Aufgabe nach 30 Minuten noch auf queued, bearbeitet er sie selbst.</p>
 <p lang="en">The worker fires the routine for every due task. After that each task has a lock of ten minutes, so the same task does not start a new session every minute. New tasks start at once. After three shots the worker stops firing. If the task is still queued after 30 minutes, it handles the task itself.</p>
