@@ -116,6 +116,12 @@ spiegelt beide Repos per rsync und startet `home-mcp`, `heim-worker` und
 `sprachkurs-mcp` neu; `deploy/sprachkurs-mcp.service` ist die systemd-Unit für den
 zweiten Server.
 
+Vor dem Spiegeln zeigt `push.sh`, welche Pakete sich auf dem Pi ändern würden
+(`uv.lock` vom Pi gegen die lokale, für beide Repos; Vergleich in
+`deploy/lock_diff.py`), und bricht ab, wenn der `sprachkurs`-Checkout hinter
+`origin/main` liegt oder uncommittete Änderungen hat. Mit `SPRACHKURS_ALT_OK=1`
+wird trotzdem gespiegelt.
+
 Die `.env` von `sprachkurs` auf dem Pi braucht eigene Werte —
 `SPRACHKURS_DATABASE_URL` (der Lernzustand, eigene Datenbank),
 `TASKS_DATABASE_URL` (dieselbe Queue wie hier, aber **eigener
