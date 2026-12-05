@@ -16,6 +16,8 @@ from anthropic.types import (
 
 from heim_agent.processor import (
     HAIKU_IN_USD,
+    HAIKU_LONG_IN_USD,
+    HAIKU_LONG_OUT_USD,
     HAIKU_OUT_USD,
     MAX_CONTINUATIONS,
     SEARCH_USD,
@@ -413,9 +415,11 @@ def test_process_task_citation_url_zaehlt_als_treffer():
 
 
 def test_preise_haiku_5_5():
-    """Haiku 5.5 bis 100K Prompt-Token, Web-Suche $10/1000 (Pricing-Seite, 18.10.2026)."""
+    """Haiku 5.5 bis und ueber 100K Prompt-Token, Web-Suche $10/1000 (Pricing-Seite, 05.12.2026)."""
     assert HAIKU_IN_USD == 0.10
     assert HAIKU_OUT_USD == 0.50
+    assert HAIKU_LONG_IN_USD == 0.50
+    assert HAIKU_LONG_OUT_USD == 2.50
     assert SEARCH_USD == 0.01
 
 
@@ -436,3 +440,53 @@ def test_refusal_wird_laut():
     with pytest.raises(Verweigert, match="cyber"):
         process_task(client, _task(id=93), model="claude-haiku-5-5")
     assert client.messages.create.call_count == 1
+
+
+def _ein_text(input_tokens, output_tokens, stop_reason="end_turn"):
+    payload = json.dumps({"answer": "ok", "recurring": False, "next_run": None})
+    return _response(
+        [_block("text", payload)],
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        stop_reason=stop_reason,
+    )
+
+
+def test_kosten_ueber_100k_hoehere_stufe():
+    client = _mock_client(responses=[_ein_text(150_000, 1_000)])
+    out = process_task(client, _task(id=80), model="claude-haiku-5-5")
+    erwartet = 150_000 / 1e6 * HAIKU_LONG_IN_USD + 1_000 / 1e6 * HAIKU_LONG_OUT_USD
+    assert abs(out.cost_usd - erwartet) < 1e-9
+
+
+def test_kosten_unter_100k_normale_stufe():
+    client = _mock_client(responses=[_ein_text(50_000, 1_000)])
+    out = process_task(client, _task(id=81), model="claude-haiku-5-5")
+    erwartet = 50_000 / 1e6 * HAIKU_IN_USD + 1_000 / 1e6 * HAIKU_OUT_USD
+    assert abs(out.cost_usd - erwartet) < 1e-9
+
+
+def test_kosten_grenze_genau_100k_ist_normale_stufe():
+    client = _mock_client(responses=[_ein_text(100_000, 1_000)])
+    out = process_task(client, _task(id=82), model="claude-haiku-5-5")
+    erwartet = 100_000 / 1e6 * HAIKU_IN_USD + 1_000 / 1e6 * HAIKU_OUT_USD
+    assert abs(out.cost_usd - erwartet) < 1e-9
+
+
+def test_kosten_je_fortsetzung_nur_lange_anfrage_teurer():
+    """Zwei Durchgaenge: der erste unter, der zweite ueber der Grenze. Jeder
+    zahlt seine eigene Stufe; die Summe der Token (130K) darf nicht reichen."""
+    client = _mock_client(
+        responses=[
+            _ein_text(40_000, 500, stop_reason="pause_turn"),
+            _ein_text(110_000, 2_000),
+        ]
+    )
+    out = process_task(client, _task(id=83), model="claude-haiku-5-5")
+    erwartet = (
+        40_000 / 1e6 * HAIKU_IN_USD
+        + 500 / 1e6 * HAIKU_OUT_USD
+        + 110_000 / 1e6 * HAIKU_LONG_IN_USD
+        + 2_000 / 1e6 * HAIKU_LONG_OUT_USD
+    )
+    assert abs(out.cost_usd - erwartet) < 1e-9
