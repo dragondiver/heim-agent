@@ -8,9 +8,9 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 
 | systemd-Einheit | Was sie tut |
 |---|---|
-| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): nur Queue-Werkzeuge, kein Shell, kein Dateisystem |
+| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): nur Queue-Werkzeuge, kein Shell, kein Dateisystem. Zugang per OAuth über Zitadel oder per geheimem Pfad, siehe „Zugang zu den MCP-Servern“ |
 | `heim-worker` | Zusteller und Notnagel (`worker.py`): stellt Ergebnisse zu, feuert die Routine, holt Mail-Antworten per IMAP |
-| `heim-watchdog.timer` | alle 10 Minuten `watchdog.py`: Herzschlag, MCP-Erreichbarkeit, liegengebliebene Ergebnisse |
+| `heim-watchdog.timer` | alle 10 Minuten `watchdog.py`: Herzschlag, MCP-Erreichbarkeit (je Connector: geheimer Pfad oder 401 mit Metadaten), liegengebliebene Ergebnisse |
 | `heim-alarm@` | Mail, wenn der Watchdog-Lauf selbst fehlschlägt (`OnFailure=` an `heim-watchdog.service`, `alarm.py`) |
 | `sprachkurs-mcp` | zweiter MCP-Server aus dem Nachbar-Checkout `~/sprachkurs`, siehe „Deploy“ |
 
@@ -21,6 +21,7 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 | `src/heim_agent/queue.py` | die Queue auf der Tabelle `tasks` — der Vertrag zwischen Telefon, MCP und Worker |
 | `src/heim_agent/deliver.py`, `notify.py` | Zustellung per Rückruf (telefon-ai, Elektra) oder Mail über Resend |
 | `src/heim_agent/antwort.py` | Antwort auf eine Ergebnis-Mail legt eine Folgeaufgabe an |
+| `src/heim_agent/oidc.py` | Token-Prüfung für `home-mcp` im OAuth-Modus (Signatur, Aussteller, Audience, Benutzer-ID) |
 | `src/heim_agent/routine.py` | ruft die Claude-Routine per Fire-URL, wenn Arbeit da ist |
 | `src/heim_agent/processor.py` | Notnagel: erledigt eine Aufgabe selbst mit Haiku und Web-Suche |
 | `src/heim_agent/ha_sensor.py` | Queue-Länge als Sensor an Home Assistant |
@@ -40,6 +41,16 @@ uv run ruff check . && uv run ruff format --check .
 
 Die Tests brauchen `TASKS_TEST_DATABASE_URL` in der `.env` — eine eigene
 Test-Datenbank, nie die echte Queue.
+
+## Wer Mails bekommt
+
+Ergebnis-Mails gehen nur an die Namen `florian` und `karin` (Adressen aus
+`NOTIFY_EMAIL_FLORIAN` und `NOTIFY_EMAIL_KARIN`) und an Adressen aus
+`NOTIFY_ERLAUBTE_ADRESSEN` (kommagetrennt, leer heißt keine). `add_task`
+lehnt jede andere Adresse ab. Steht sie trotzdem in der Queue, etwa weil
+ki-telefon sie direkt eingetragen hat, geht die Mail an `NOTIFY_EMAIL` und
+sagt dort, dass ein anderer Empfänger gewünscht war. Die Prüfung steht an
+einer Stelle, `notify.ziel_erlaubt`.
 
 ## Zwei Routinen, eine Queue
 
@@ -83,6 +94,19 @@ daraus eine Folgeaufgabe für den Sprachkurs-Worker an (`konsument =
 Issue #52). Florian bekommt dazu eine Meldung — `ANTWORT_MELDUNG_SPRACHKURS=0`
 schaltet nur die Meldung ab, die Folgeaufgabe entsteht trotzdem. Standard ist
 `1`, die Variable muss nicht gesetzt werden.
+
+## Zugang zu den MCP-Servern
+
+`home-mcp` hat zwei Betriebsarten, die die `.env` beim Start wählt:
+
+- `OIDC_ISSUER` gesetzt: OAuth über Zitadel. Der Connector in claude.ai zeigt
+  auf `https://<MCP_PUBLIC_HOST>/mcp` und hat Client ID und Secret der
+  Zitadel-Anwendung. `OIDC_AUDIENCE` (Projekt-ID) und `OIDC_SUBJECTS`
+  (erlaubte Benutzer-IDs) sind dann Pflicht.
+- Sonst `MCP_SECRET`: der geheime Pfad `/<MCP_SECRET>/mcp`, wie bisher.
+
+Fehlt beides, startet der Server nicht. Einrichtung, Umschalten und Rückweg:
+`docs/zitadel.md`.
 
 ## Deploy
 
@@ -135,7 +159,8 @@ und telefon-ki, wird nicht von `push.sh` oder `install.sh` verwaltet.
 
 Die Connector-URL für claude.ai lautet damit
 `https://<PUBLIC_HOST>/sprachkurs/<SPRACHKURS_MCP_SECRET>/mcp` (Tailscale
-streift den Pfad-Präfix ab, der Server merkt nichts davon). Ein eigener
+streift den Pfad-Präfix ab, der Server merkt nichts davon). Nach der Umstellung
+auf OAuth (`docs/zitadel.md`) lautet sie `https://<PUBLIC_HOST>/sprachkurs/mcp`. Ein eigener
 Funnel-Port wie 8443 funktioniert **nicht**: claude.ai erreicht
 Custom-Connectoren nur über Port 443 — von außen sieht der Server dann gar
 keine Anfragen. Der Funnel-Eintrag überlebt Neustarts, `push.sh` muss ihn

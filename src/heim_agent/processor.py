@@ -11,12 +11,25 @@ import anthropic
 
 log = logging.getLogger("processor")
 
-# Preise fuer claude-haiku-5-5 bei Prompts bis 100K Token; darueber gilt die
-# hoehere Stufe (0,50/2,50 $), die hier bewusst nicht eingerechnet ist.
-# Quelle: https://platform.claude.com/docs/en/about-claude/pricing (18.10.2026)
-HAIKU_IN_USD = 0.10  # $/Mio. Input-Token  (claude-haiku-5-5)
-HAIKU_OUT_USD = 0.50  # $/Mio. Output-Token (claude-haiku-5-5)
+# Preise fuer claude-haiku-5-5. Jede Anfrage wird einzeln bewertet: liegt ihr
+# Prompt ueber 100K Token, gilt fuer genau diese Anfrage die hoehere Stufe
+# (0,50/2,50 $). Cache-Lese-/Schreib-Token zaehlen laut Preisseite zur
+# Prompt-Laenge; dieser Code setzt kein Caching ein und liest sie nicht.
+# Quelle: https://platform.claude.com/docs/en/about-claude/pricing (05.12.2026)
+HAIKU_IN_USD = 0.10  # $/Mio. Input-Token  (claude-haiku-5-5, Prompt bis 100K)
+HAIKU_OUT_USD = 0.50  # $/Mio. Output-Token (claude-haiku-5-5, Prompt bis 100K)
+HAIKU_LONG_IN_USD = 0.50  # $/Mio. Input-Token  (Prompt ueber 100K)
+HAIKU_LONG_OUT_USD = 2.50  # $/Mio. Output-Token (Prompt ueber 100K)
+LONG_PROMPT_TOKENS = 100_000
 SEARCH_USD = 0.01  # $ pro Web-Suche ($10/1000)
+
+
+def _request_cost(input_tokens: int, output_tokens: int) -> float:
+    """Token-Kosten einer einzelnen Anfrage, mit Stufe nach Prompt-Laenge."""
+    if input_tokens > LONG_PROMPT_TOKENS:
+        return input_tokens / 1e6 * HAIKU_LONG_IN_USD + output_tokens / 1e6 * HAIKU_LONG_OUT_USD
+    return input_tokens / 1e6 * HAIKU_IN_USD + output_tokens / 1e6 * HAIKU_OUT_USD
+
 
 # Obergrenze fuer pause_turn-Fortsetzungen, damit ein Modell, das nie fertig
 # wird, keine Endlosschleife (und keine unbegrenzten Kosten) ausloest.
@@ -190,7 +203,8 @@ def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) 
 
     texts: list[str] = []
     treffer: set[str] = set()
-    in_tokens = out_tokens = searches = 0
+    token_cost = 0.0
+    searches = 0
 
     # Erreicht die serverseitige Suchschleife ihr Iterationslimit, endet die
     # Antwort mit stop_reason "pause_turn" und muss fortgesetzt werden: bisherige
@@ -222,8 +236,7 @@ def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) 
         treffer |= _treffer_urls(resp.content)
 
         # Kosten jedes Durchgangs zaehlen, nicht nur die des letzten.
-        in_tokens += resp.usage.input_tokens
-        out_tokens += resp.usage.output_tokens
+        token_cost += _request_cost(resp.usage.input_tokens, resp.usage.output_tokens)
         stu = getattr(resp.usage, "server_tool_use", None)
         if stu is not None:
             searches += getattr(stu, "web_search_requests", 0) or 0
@@ -241,7 +254,7 @@ def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) 
 
     text = _pick_answer(texts)
 
-    cost = in_tokens / 1e6 * HAIKU_IN_USD + out_tokens / 1e6 * HAIKU_OUT_USD + searches * SEARCH_USD
+    cost = token_cost + searches * SEARCH_USD
 
     answer, next_run = text, None
     try:

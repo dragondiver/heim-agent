@@ -187,7 +187,25 @@ def test_unbekannte_person_wird_abgelehnt(tools, db):
     assert queue.list_tasks(db) == []
 
 
-def test_freie_mailadresse_ist_erlaubt(tools, db):
+def test_fremde_mailadresse_wird_abgelehnt(tools, db, monkeypatch):
+    monkeypatch.delenv("NOTIFY_ERLAUBTE_ADRESSEN", raising=False)
+    out = tools.add_task(description="Wetter?", deliver_via="email", deliver_to="anna@example.com")
+    assert "nicht freigegeben" in out
+    assert "nichts angelegt" in out
+    assert "anna@example.com" not in out
+    assert queue.list_tasks(db) == []
+
+
+def test_fremde_adresse_neben_erlaubter_liste_wird_abgelehnt(tools, db, monkeypatch):
+    monkeypatch.setenv("NOTIFY_ERLAUBTE_ADRESSEN", "ok@example.com")
+    out = tools.add_task(description="x", deliver_via="email", deliver_to="boese@example.com")
+    assert "nicht freigegeben" in out
+    assert "ok@example.com" not in out
+    assert queue.list_tasks(db) == []
+
+
+def test_gelistete_mailadresse_ist_erlaubt(tools, db, monkeypatch):
+    monkeypatch.setenv("NOTIFY_ERLAUBTE_ADRESSEN", " Anna@Example.com , b@example.com")
     tools.add_task(description="Wetter?", deliver_via="email", deliver_to="anna@example.com")
     assert queue.list_tasks(db)[0]["deliver_to"] == "anna@example.com"
 
@@ -276,6 +294,7 @@ def test_main_startet_uvicorn_mit_kurzem_graceful_shutdown(monkeypatch):
     Stopp bis zu 90 s auf eine offene claude.ai-Sitzung (502 am Funnel)."""
     from heim_agent import mcp_server
 
+    monkeypatch.delenv("OIDC_ISSUER", raising=False)
     monkeypatch.setenv("MCP_SECRET", "s3cret")
     monkeypatch.setenv("MCP_PORT", "8999")
     aufrufe: list[dict] = []
