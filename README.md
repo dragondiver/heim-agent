@@ -118,9 +118,11 @@ zweiten Server.
 
 Vor dem Spiegeln zeigt `push.sh`, welche Pakete sich auf dem Pi ändern würden
 (`uv.lock` vom Pi gegen die lokale, für beide Repos; Vergleich in
-`deploy/lock_diff.py`), und bricht ab, wenn der `sprachkurs`-Checkout hinter
-`origin/main` liegt oder uncommittete Änderungen hat. Mit `SPRACHKURS_ALT_OK=1`
-wird trotzdem gespiegelt.
+`deploy/lock_diff.py`), und bricht ab, solange der `sprachkurs`-Checkout nicht exakt dem Stand auf GitHub
+entspricht: Er muss auf `main` stehen, `HEAD` gleich `origin/main` sein und keine
+uncommitteten oder untracked Änderungen haben. Hinten, vorne, abgezweigt, anderer
+Branch, detached HEAD, fehlendes `origin/main` und ein gescheiterter git-Aufruf
+brechen ab. Mit `SPRACHKURS_ALT_OK=1` wird trotzdem gespiegelt.
 
 Die `.env` von `sprachkurs` auf dem Pi braucht eigene Werte —
 `SPRACHKURS_DATABASE_URL` (der Lernzustand, eigene Datenbank),

@@ -13,51 +13,96 @@ ZIEL=${ZIEL:-raspi-agent.local}
 PFAD=${PFAD:-heim-agent}
 SPRACHKURS_PFAD=${SPRACHKURS_PFAD:-sprachkurs}
 SPRACHKURS_QUELLE=${SPRACHKURS_QUELLE:-../sprachkurs}
-# SPRACHKURS_ALT_OK=1 spiegelt den sprachkurs-Checkout auch dann, wenn er hinter
-# origin/main liegt oder uncommittete Aenderungen hat (siehe pruefe_sprachkurs).
+# SPRACHKURS_ALT_OK=1 spiegelt den sprachkurs-Checkout auch dann, wenn er nicht
+# genau dem Stand von origin/main entspricht (siehe pruefe_sprachkurs).
 SPRACHKURS_ALT_OK=${SPRACHKURS_ALT_OK:-}
 
-# Vor dem Spiegeln pruefen, ob der lokale sprachkurs-Checkout ueberhaupt der
-# Stand ist, der auf den Pi soll. Am 29.11. wurde ein Dependabot-PR in
-# sprachkurs gemergt; der Mac-Checkout lag noch davor, und push.sh haette den
-# alten Stand ueber den neuen auf dem Pi gespiegelt (rsync --delete, ohne
-# Rueckfrage). Deshalb: fetch, dann abbrechen, wenn der Checkout hinter
-# origin/main liegt oder lokal Aenderungen hat. Ueberspringen mit
-# SPRACHKURS_ALT_OK=1, wenn das Absicht ist.
+# Vor dem Spiegeln pruefen, ob der lokale sprachkurs-Checkout der Stand ist,
+# der auf den Pi soll: auf den Pi gehoert nur, was auf GitHub gemergt ist.
+# Am 29.11. lag der Mac-Checkout 19 Commits hinter origin/main (nur
+# pyproject.toml und uv.lock), und der Pi hatte genau diesen alten Stand.
+# Deshalb streng: Branch main, HEAD gleich origin/main, nichts Uncommittetes.
+# Hinten, vorne, abgezweigt, anderer Branch, detached HEAD, fehlendes
+# origin/main und ein gescheiterter git-Aufruf brechen ab (kein Fail-open).
+# Ueberspringen mit SPRACHKURS_ALT_OK=1, wenn das Absicht ist.
 pruefe_sprachkurs() {
-  local q="$1"
+  local q="$1" hinweis branch hinten vorne
+  hinweis="Mit SPRACHKURS_ALT_OK=1 trotzdem spiegeln."
   if [ -n "$SPRACHKURS_ALT_OK" ]; then
     echo "→ sprachkurs-Stand wird nicht geprueft (SPRACHKURS_ALT_OK gesetzt)"
     return 0
   fi
   echo "→ sprachkurs-Checkout pruefen ($q)"
-  if ! git -C "$q" fetch -q origin; then
-    echo "Abbruch: git fetch in $q gescheitert, der Stand laesst sich nicht pruefen. Mit SPRACHKURS_ALT_OK=1 trotzdem spiegeln." >&2
+  git -C "$q" fetch -q origin || {
+    echo "Abbruch: git fetch in $q gescheitert, der Stand laesst sich nicht pruefen. $hinweis" >&2
+    return 1
+  }
+  branch=$(git -C "$q" symbolic-ref --short HEAD 2>/dev/null) || {
+    echo "Abbruch: $q steht auf keinem Branch (detached HEAD). Erst 'git -C $q switch main'. $hinweis" >&2
+    return 1
+  }
+  if [ "$branch" != "main" ]; then
+    echo "Abbruch: $q steht auf Branch '$branch', nicht auf main. Erst 'git -C $q switch main'. $hinweis" >&2
     return 1
   fi
-  local hinten
-  hinten=$(git -C "$q" rev-list --count HEAD..origin/main)
-  if [ "$hinten" -gt 0 ]; then
-    echo "Abbruch: $q liegt $hinten Commit(s) hinter origin/main. Erst 'git -C $q pull --ff-only', oder mit SPRACHKURS_ALT_OK=1 trotzdem spiegeln." >&2
+  git -C "$q" rev-parse --verify -q origin/main >/dev/null || {
+    echo "Abbruch: origin/main ist in $q nicht aufloesbar. $hinweis" >&2
+    return 1
+  }
+  hinten=$(git -C "$q" rev-list --count HEAD..origin/main) || {
+    echo "Abbruch: git rev-list in $q gescheitert. $hinweis" >&2
+    return 1
+  }
+  vorne=$(git -C "$q" rev-list --count origin/main..HEAD) || {
+    echo "Abbruch: git rev-list in $q gescheitert. $hinweis" >&2
+    return 1
+  }
+  if [ "$hinten" -gt 0 ] && [ "$vorne" -gt 0 ]; then
+    echo "Abbruch: $q ist von origin/main abgezweigt ($vorne Commit(s) vorne, $hinten hinten). $hinweis" >&2
+    return 1
+  elif [ "$hinten" -gt 0 ]; then
+    echo "Abbruch: $q liegt $hinten Commit(s) hinter origin/main. Erst 'git -C $q pull --ff-only'. $hinweis" >&2
+    return 1
+  elif [ "$vorne" -gt 0 ]; then
+    echo "Abbruch: $q liegt $vorne Commit(s) vor origin/main (nicht gepusht). Erst pushen und mergen. $hinweis" >&2
     return 1
   fi
-  if [ -n "$(git -C "$q" status --porcelain)" ]; then
-    echo "Abbruch: $q hat uncommittete Aenderungen. Erst committen oder verwerfen, oder mit SPRACHKURS_ALT_OK=1 trotzdem spiegeln." >&2
+  local status
+  status=$(git -C "$q" status --porcelain) || {
+    echo "Abbruch: git status in $q gescheitert. $hinweis" >&2
+    return 1
+  }
+  if [ -n "$status" ]; then
+    echo "Abbruch: $q hat uncommittete oder untracked Aenderungen. Erst committen oder verwerfen. $hinweis" >&2
     return 1
   fi
 }
 
 # Zeigt vor dem Spiegeln, welche Pakete sich auf dem Pi aendern wuerden:
-# uv.lock vom Pi gegen die lokale. Nur Anzeige, nie ein Abbruch. Damals (29.11.)
-# kam der Unterschied erst nach dem Deploy ans Licht.
+# uv.lock vom Pi gegen die lokale. Nur Anzeige, nie ein Abbruch. Am 29.11. hob
+# der Deploy fuer #121 nebenbei anthropic 1.12.1 auf 2.11.0 (dazu psycopg und
+# markdown-it-py), weil der Pi bei den Abhaengigkeiten zuruecklag; aufgefallen
+# ist es erst per rsync -n -c.
 zeige_paketaenderungen() {
-  local name="$1" pfad="$2" lokal="$3" alt
-  alt=$(mktemp)
+  local name="$1" pfad="$2" lokal="$3" alt rc
   echo "→ $name: Paketaenderungen auf $ZIEL"
-  if ssh "$ZIEL" "cat $pfad/uv.lock" >"$alt" 2>/dev/null; then
-    python3 deploy/lock_diff.py "$alt" "$lokal" || echo "  (Vergleich gescheitert, weiter)"
-  else
+  alt=$(mktemp) || {
+    echo "  Hinweis: keine Tmp-Datei anlegbar, Paketvergleich uebersprungen, weiter"
+    return 0
+  }
+  # ssh test -f: 0 = Datei da, 1 = Datei fehlt, 255 = Verbindungsfehler
+  rc=0
+  ssh "$ZIEL" "test -f $pfad/uv.lock" 2>/dev/null || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    if ssh "$ZIEL" "cat $pfad/uv.lock" >"$alt" 2>/dev/null; then
+      python3 deploy/lock_diff.py "$alt" "$lokal" || echo "  (Vergleich gescheitert, weiter)"
+    else
+      echo "  Hinweis: uv.lock von $ZIEL:$pfad nicht lesbar, Paketvergleich uebersprungen, weiter"
+    fi
+  elif [ "$rc" -eq 1 ]; then
     echo "  Hinweis: keine uv.lock auf $ZIEL:$pfad, nichts zu vergleichen (erster Deploy?)"
+  else
+    echo "  Hinweis: keine Verbindung zu $ZIEL (ssh rc=$rc), Paketvergleich uebersprungen, weiter"
   fi
   rm -f "$alt"
 }

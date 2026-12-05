@@ -4,9 +4,10 @@ Aufruf:  python3 deploy/lock_diff.py ALT NEU
 
 Gedacht fuer deploy/push.sh: vor dem Spiegeln zeigt es, welche Pakete sich
 auf dem Pi aendern wuerden (ALT = uv.lock vom Pi, NEU = lokale). Am 29.11.
-wurde ein Dependabot-PR gemergt, ohne dass der Pi je davon erfuhr; der
-Unterschied war erst beim naechsten Deploy sichtbar, und dann nur als
-Ergebnis, nicht als Liste. Nur Standardbibliothek, damit es ohne venv laeuft.
+lagen der Mac-Checkout von sprachkurs und der Pi beide 19 Commits hinter
+origin/main (nur pyproject.toml und uv.lock); der Deploy fuer #121 hob
+nebenbei anthropic 1.12.1 auf 2.11.0. Der Unterschied fiel erst per
+rsync -n -c auf (Issue #126). Nur Standardbibliothek, damit es ohne venv laeuft.
 Das Skript zeigt nur an und scheitert nie an einer Aenderung.
 """
 
