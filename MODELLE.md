@@ -14,4 +14,4 @@ Gerät: raspi-agent, `~/heim-agent/.env` (geprüft 01.11.2026).
 |---|---|---|---|---|---|
 | `src/heim_agent/worker.py` (`WORKER_MODEL`), Aufruf in `processor.py` | Notnagel: bearbeitet eine Aufgabe aus der Warteschlange per API, wenn Cowork sie länger liegen lässt; mit Websuche; Monatsbudget `WORKER_MONTHLY_BUDGET_USD` (9 $) | Anthropic | `claude-haiku-5-5` | `claude-haiku-5-5` | aus (`processor.py`) |
 
-Die Preise in `processor.py` (`HAIKU_IN_USD`, `HAIKU_OUT_USD`) rechnen das Budget; bei einem Modellwechsel mit anpassen.
+Die Preise in `processor.py` rechnen das Budget: `HAIKU_IN_USD`/`HAIKU_OUT_USD` bis 100K Prompt-Token, `HAIKU_LONG_IN_USD`/`HAIKU_LONG_OUT_USD` darüber (Schwelle `LONG_PROMPT_TOKENS`). Bei einem Modellwechsel alle mit anpassen.
