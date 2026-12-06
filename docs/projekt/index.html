@@ -41,7 +41,7 @@
 <main>
 <section id="start">
 <div class="spalte">
-<p class="etikett"><span lang="de">Entwurf · Stand 5. Dezember 2026</span><span lang="en">Draft · 5 December 2026</span></p>
+<p class="etikett"><span lang="de">Entwurf · Stand 6. Dezember 2026</span><span lang="en">Draft · 6 December 2026</span></p>
 <h1>Heim-Agent</h1>
 <p class="lead" lang="de">Der Heim-Agent nimmt Aufgaben vom KI-Telefon, von Elektra oder aus einer Claude-Oberfläche an. Claude bearbeitet die Aufgaben. Der Heim-Agent schickt das Ergebnis als Mail, als Rückruf oder an Elektra. Elektra ist das Sprachgerät im Wohnzimmer. Der Heim-Agent besteht aus einem MCP-Server, einer Postgres-Tabelle und einem Worker auf einem Raspberry Pi.</p>
 <p class="lead" lang="en">The home agent receives tasks from the KI-Telefon, from Elektra or from a Claude client. Claude does the tasks. The home agent sends the result as an email, as a callback or to Elektra. Elektra is the voice device in the living room. The home agent has an MCP server, a Postgres table and a worker on a Raspberry Pi.</p>
@@ -191,8 +191,8 @@
 <tr><td><code>heim-alarm@</code></td><td><span lang="de">schickt eine Mail, wenn der Wächter ausfällt</span><span lang="en">sends an email when the watchdog fails</span></td><td><span lang="de">bei Fehler</span><span lang="en">on failure</span></td></tr>
 <tr><td><code>sprachkurs-mcp</code></td><td><span lang="de">zweiter MCP-Server aus einem anderen Repository, für den zweiten Konsumenten</span><span lang="en">second MCP server from another repository, for the second consumer</span></td><td><span lang="de"><span style="white-space:nowrap">auf Anfrage</span></span><span lang="en"><span style="white-space:nowrap">on request</span></span></td></tr>
 </tbody></table></div>
-<p lang="de">Der Code nutzt psycopg, das MCP-SDK, das Anthropic-SDK, PyJWT und markdown-it-py. Der eigene Code unter <code>src/</code> hat 14 Module und 3093 Zeilen Python.</p>
-<p lang="en">The code uses psycopg, the MCP SDK, the Anthropic SDK, PyJWT and markdown-it-py. The code under <code>src/</code> has 14 modules and 3093 lines of Python.</p>
+<p lang="de">Der Code nutzt psycopg, das MCP-SDK, das Anthropic-SDK, PyJWT und markdown-it-py. Der eigene Code unter <code>src/</code> hat 14 Module und 2995 Zeilen Python.</p>
+<p lang="en">The code uses psycopg, the MCP SDK, the Anthropic SDK, PyJWT and markdown-it-py. The code under <code>src/</code> has 14 modules and 2995 lines of Python.</p>
 <h3><span lang="de">Küchen-Display (geplant)</span><span lang="en">Küchen-Display (planned)</span></h3>
 <p lang="de">Das Küchen-Display soll Nachrichten des Heim-Agenten ausgeben (geplant, <a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). Wie es sie ausgibt, ist noch nicht entschieden. Das Issue nennt als Beispiele einen Hinweis auf dem Ruhebildschirm, eine Status-LED und einen kurzen Ton. Offen ist auch, wann eine Nachricht an Elektra, an das Küchen-Display oder an die Musikanlage geht.</p>
 <p lang="en">The Küchen-Display will show messages of the home agent (planned, <a href="https://github.com/dragondiver/kuechen-display/issues/14">kuechen-display#14</a>). How it shows them is not decided. The issue gives examples: a note on the idle screen, a status LED and a short tone. It is also not decided when a message goes to Elektra, to the Küchen-Display or to the audio system.</p>
@@ -606,7 +606,7 @@ kosten = sum(_request_cost(a.input_tokens, a.output_tokens)
 <li><span lang="de">Geplante Läufe mit Protokoll für jeden Lauf. Ersatz sind scheduled_for in der Queue und ein Worker, der Folgeaufgaben anlegt.</span><span lang="en">Scheduled runs with a log for each run. The replacement is scheduled_for in the queue and a worker that creates follow-up tasks.</span></li>
 <li><span lang="de">Eine versionierte Konfiguration mit Rollback. Sie existiert hier nicht.</span><span lang="en">Versioned configuration with rollback. It does not exist here.</span></li>
 <li><span lang="de">Webhooks. Stattdessen läuft ein selbst gebauter Wächter-Timer.</span><span lang="en">Webhooks. A self-built watchdog timer runs instead.</span></li>
-<li><span lang="de">Wenig eigener Code. Die Spec nannte vier Module und rund 400 Zeilen. Heute sind es 14 Module und 3093 Zeilen, mit Zustellung, Mail-Antworten und Wächter.</span><span lang="en">A small code base. The spec had four modules and about 400 lines. Today it is 14 modules and 3093 lines, with delivery, email replies and the watchdog.</span></li>
+<li><span lang="de">Wenig eigener Code. Die Spec nannte vier Module und rund 400 Zeilen. Heute sind es 14 Module und 2995 Zeilen, mit Zustellung, Mail-Antworten und Wächter.</span><span lang="en">A small code base. The spec had four modules and about 400 lines. Today it is 14 modules and 2995 lines, with delivery, email replies and the watchdog.</span></li>
 </ul>
 <p class="klein" lang="de">Stand 29. November 2026: Das gehostete Managed Agents (Beta) hat geplante Läufe mit Datensatz für jeden Lauf, Agenten-Versionen und Webhooks. Auf dem self-hosted Server fehlen geplante Läufe und Webhooks. Einen Rollback gibt es nicht als eigene Funktion (<a href="https://platform.claude.com/docs/en/managed-agents/scheduled-deployments">Scheduled Deployments</a>, <a href="https://platform.claude.com/docs/en/managed-agents/webhooks">Webhooks</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">Unterschiede</a>).</p>
 <p class="klein" lang="en">As of 29 November 2026: hosted Managed Agents (beta) has scheduled runs with a record for each run, agent versions and webhooks. The self-hosted server has no scheduled runs and no webhooks. Rollback is not a separate feature (<a href="https://platform.claude.com/docs/en/managed-agents/scheduled-deployments">scheduled deployments</a>, <a href="https://platform.claude.com/docs/en/managed-agents/webhooks">webhooks</a>, <a href="https://platform.claude.com/docs/en/managed-agents/self-hosted/differences">differences</a>).</p>
@@ -703,7 +703,7 @@ kosten = sum(_request_cost(a.input_tokens, a.output_tokens)
 <div class="spalte">
 <p lang="de">Der Quelltext liegt auf GitHub: <a href="https://github.com/dragondiver/heim-agent">github.com/dragondiver/heim-agent</a>.</p>
 <p lang="en">The source is on GitHub: <a href="https://github.com/dragondiver/heim-agent">github.com/dragondiver/heim-agent</a>.</p>
-<footer><span lang="de">Entwurf zur Besprechung. Code auf main, 5. Dezember 2026 (92690f3).</span><span lang="en">Draft for discussion. Code on main, 5 December 2026 (92690f3).</span></footer>
+<footer><span lang="de">Entwurf zur Besprechung. Code auf main, 6. Dezember 2026 (891c4c5).</span><span lang="en">Draft for discussion. Code on main, 6 December 2026 (891c4c5).</span></footer>
 </div>
 </main>
 </div>
