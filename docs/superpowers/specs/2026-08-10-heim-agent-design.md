@@ -3,6 +3,11 @@
 **Datum:** 2026-08-10
 **Status:** abgestimmt, Umsetzung folgt
 
+> Diese Spec zeigt den Plan vom August 2026. Der Code hat sich seitdem
+> geändert, etwa bei Anmeldung, Modell, Budget und bei der Frage, wer die
+> Aufgaben bearbeitet. Was gilt, steht im Code. Eine Beschreibung des
+> aktuellen Stands ist die Projektseite unter `docs/projekt/`.
+
 ## Ausgangslage
 
 Die Delegations-Spec in telefon-ai (2026-08-09) kündigt ein „eigenständiges
