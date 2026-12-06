@@ -8,9 +8,9 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 
 | systemd-Einheit | Was sie tut |
 |---|---|
-| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): nur Queue-Werkzeuge, kein Shell, kein Dateisystem. Zugang per OAuth über Zitadel oder per geheimem Pfad, siehe „Zugang zu den MCP-Servern“ |
+| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): nur Queue-Werkzeuge, kein Shell, kein Dateisystem. Zugang per OAuth über Zitadel, siehe „Zugang zu den MCP-Servern“ |
 | `heim-worker` | Zusteller und Notnagel (`worker.py`): stellt Ergebnisse zu, feuert die Routine, holt Mail-Antworten per IMAP |
-| `heim-watchdog.timer` | alle 10 Minuten `watchdog.py`: Herzschlag, MCP-Erreichbarkeit (je Connector: geheimer Pfad oder 401 mit Metadaten), liegengebliebene Ergebnisse |
+| `heim-watchdog.timer` | alle 10 Minuten `watchdog.py`: Herzschlag, MCP-Erreichbarkeit (je Connector: 401 mit Metadaten ohne Token), liegengebliebene Ergebnisse |
 | `heim-alarm@` | Mail, wenn der Watchdog-Lauf selbst fehlschlägt (`OnFailure=` an `heim-watchdog.service`, `alarm.py`) |
 | `sprachkurs-mcp` | zweiter MCP-Server aus dem Nachbar-Checkout `~/sprachkurs`, siehe „Deploy“ |
 
@@ -97,15 +97,11 @@ schaltet nur die Meldung ab, die Folgeaufgabe entsteht trotzdem. Standard ist
 
 ## Zugang zu den MCP-Servern
 
-`home-mcp` hat zwei Betriebsarten, die die `.env` beim Start wählt:
-
-- `OIDC_ISSUER` gesetzt: OAuth über Zitadel. Der Connector in claude.ai zeigt
-  auf `https://<MCP_PUBLIC_HOST>/mcp` und hat Client ID und Secret der
-  Zitadel-Anwendung. `OIDC_AUDIENCE` (Projekt-ID) und `OIDC_SUBJECTS`
-  (erlaubte Benutzer-IDs) sind dann Pflicht.
-- Sonst `MCP_SECRET`: der geheime Pfad `/<MCP_SECRET>/mcp`, wie bisher.
-
-Fehlt beides, startet der Server nicht. Einrichtung, Umschalten und Rückweg:
+`home-mcp` und `sprachkurs-mcp` laufen nur mit OAuth über Zitadel. Der
+Connector in claude.ai zeigt auf `https://<MCP_PUBLIC_HOST>/mcp` und hat Client
+ID und Secret der Zitadel-Anwendung. `OIDC_ISSUER`, `OIDC_AUDIENCE` (Projekt-ID),
+`OIDC_SUBJECTS` (erlaubte Benutzer-IDs) und `MCP_PUBLIC_HOST` sind Pflicht;
+fehlt eins, startet der Server nicht. Einrichtung und Fehlersuche:
 `docs/zitadel.md`.
 
 ## Deploy
@@ -122,7 +118,7 @@ Die `.env` von `sprachkurs` auf dem Pi braucht eigene Werte —
 Datenbankbenutzer** `sprachkurs` mit eigenem Passwort — der Wert ist absichtlich
 ein anderer als in der `heim-agent`-`.env` und darf nicht von dort kopiert
 werden; wer das tut, lässt den Sprachkurs unter dem Worker-Benutzer laufen und
-umgekehrt), `SPRACHKURS_MCP_SECRET`, `SPRACHKURS_MCP_PORT` und
+umgekehrt), `SPRACHKURS_MCP_PORT` und
 `SPRACHKURS_MCP_PUBLIC_HOST`. Sie ist git-ignored wie die von `heim-agent`.
 
 ### Die `.env` auf den Pis
@@ -157,10 +153,8 @@ Pi-Monitoring (CPU, Last, RAM, Platte, Dienst-Status) in Home Assistant:
 `deploy/pi-status/README.md`. Läuft als eigener systemd-Timer auf raspi-agent
 und telefon-ki, wird nicht von `push.sh` oder `install.sh` verwaltet.
 
-Die Connector-URL für claude.ai lautet damit
-`https://<PUBLIC_HOST>/sprachkurs/<SPRACHKURS_MCP_SECRET>/mcp` (Tailscale
-streift den Pfad-Präfix ab, der Server merkt nichts davon). Nach der Umstellung
-auf OAuth (`docs/zitadel.md`) lautet sie `https://<PUBLIC_HOST>/sprachkurs/mcp`. Ein eigener
+Die Connector-URL für claude.ai lautet `https://<PUBLIC_HOST>/sprachkurs/mcp`
+(Tailscale streift den Pfad-Präfix ab, der Server merkt nichts davon). Ein eigener
 Funnel-Port wie 8443 funktioniert **nicht**: claude.ai erreicht
 Custom-Connectoren nur über Port 443 — von außen sieht der Server dann gar
 keine Anfragen. Der Funnel-Eintrag überlebt Neustarts, `push.sh` muss ihn
