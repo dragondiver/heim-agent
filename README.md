@@ -1,5 +1,7 @@
 # heim-agent
 
+Projektseite (Deutsch und Englisch): <https://dragondiver.github.io/heim-agent/projekt/>
+
 Der Haus-Agent: nimmt Aufgaben per Telefon oder MCP-Connector entgegen, legt
 sie in einer gemeinsamen Postgres-Queue (`tasks`) ab und liefert fertige
 Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
