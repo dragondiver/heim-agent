@@ -31,14 +31,13 @@ def mails(monkeypatch):
 def kein_mcp(monkeypatch):
     """Ohne Konfiguration prueft der Waechter keinen der beiden Connectoren.
 
-    Beide MCP_*-Paare raeumen, sonst wuerde ein in der echten .env
+    Host und Aussteller raeumen, sonst wuerde ein in der echten .env
     konfigurierter Sprachkurs-Connector Tests stoeren, die mit ihm gar
     nichts zu tun haben.
     """
     monkeypatch.delenv("MCP_PUBLIC_HOST", raising=False)
-    monkeypatch.delenv("MCP_SECRET", raising=False)
     monkeypatch.delenv("SPRACHKURS_MCP_PUBLIC_HOST", raising=False)
-    monkeypatch.delenv("SPRACHKURS_MCP_SECRET", raising=False)
+    monkeypatch.delenv("OIDC_ISSUER", raising=False)
 
 
 def _puls(db, alter_minuten=0):
@@ -70,107 +69,13 @@ def test_gar_kein_puls_wird_gemeldet(db, kein_mcp):
     assert [m for m, _ in watchdog.pruefe(db)] == ["wd_puls"]
 
 
-# --- MCP --------------------------------------------------------------------
+# --- MCP: siehe OAuth-Connectoren unten --------------------------------------
 
 
-@pytest.fixture
-def mcp_env(monkeypatch):
-    monkeypatch.setenv("MCP_PUBLIC_HOST", "raspi.example.ts.net")
-    monkeypatch.setenv("MCP_SECRET", "geheim123")
-
-
-def test_erreichbarer_connector_ist_kein_befund(db, monkeypatch, mcp_env):
-    _puls(db, 1)
-
-    class Antwort:
-        status = 200
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda req, timeout=None: Antwort())
-    assert watchdog.pruefe(db) == []
-
-
-def test_404_am_connector_wird_gemeldet(db, monkeypatch, mcp_env):
-    """Der Fall vom 14.08.: Pfad geaendert, Connector zeigt auf den alten."""
-    _puls(db, 1)
-
-    def fake(req, timeout=None):
-        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
-    befunde = dict(watchdog.pruefe(db))
-    assert "wd_mcp" in befunde
-    assert "404" in befunde["wd_mcp"]
-    assert "MCP_SECRET" in befunde["wd_mcp"]
-
-
-def test_connector_offline_wird_gemeldet(db, monkeypatch, mcp_env):
-    _puls(db, 1)
-
-    def fake(req, timeout=None):
-        raise urllib.error.URLError("kein Netz")
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
-    assert "wd_mcp" in dict(watchdog.pruefe(db))
-
-
-# --- Zweiter MCP-Probe (Sprachkurs) ------------------------------------------
-
-
-@pytest.fixture
-def sprachkurs_mcp_env(monkeypatch):
-    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", "raspi.example.ts.net")
-    monkeypatch.setenv("SPRACHKURS_MCP_SECRET", "geheim456")
-
-
-def test_ohne_sprachkurs_konfiguration_kein_befund(db, kein_mcp):
+def test_ohne_mcp_konfiguration_kein_befund(db, kein_mcp):
     """Nicht konfiguriert ist bei beiden Connectoren kein Ausfall."""
     _puls(db, 1)
     assert watchdog.pruefe(db) == []
-
-
-def test_sprachkurs_mcp_404_wird_gemeldet(db, monkeypatch, kein_mcp, sprachkurs_mcp_env):
-    _puls(db, 1)
-
-    def fake(req, timeout=None):
-        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
-    befunde = dict(watchdog.pruefe(db))
-    assert "wd_mcp_sprachkurs" in befunde
-    assert "404" in befunde["wd_mcp_sprachkurs"]
-    assert "SPRACHKURS_MCP_SECRET" in befunde["wd_mcp_sprachkurs"]
-
-
-def test_beide_mcp_connectoren_werden_unabhaengig_geprueft(
-    db, monkeypatch, mcp_env, sprachkurs_mcp_env
-):
-    """Ein toter Sprachkurs-Connector darf den Recherche-Connector nicht verdecken."""
-    _puls(db, 1)
-
-    def fake(req, timeout=None):
-        if "geheim456" in req.full_url:
-            raise urllib.error.HTTPError(req.full_url, 500, "Boom", {}, None)
-
-        class Antwort:
-            status = 200
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
-        return Antwort()
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
-    marken = [m for m, _ in watchdog.pruefe(db)]
-    assert marken == ["wd_mcp_sprachkurs"]
 
 
 # --- OAuth-Connectoren (#64) --------------------------------------------------
@@ -230,7 +135,7 @@ def test_oauth_connector_in_ordnung(db, monkeypatch, oauth_env):
     fake, urls = _oauth_fake("/mcp")
     monkeypatch.setattr(watchdog, "_oeffnen", fake)
     assert watchdog.pruefe(db) == []
-    # ohne Token, und nie mit dem Secret-Pfad
+    # ohne Token
     assert all(auth is None for _, _, auth in urls)
     assert [m for m, _, _ in urls] == ["POST", "GET"]
 
@@ -252,9 +157,7 @@ def test_oauth_connector_fehler(db, monkeypatch, oauth_env, fehler, erwartet):
     monkeypatch.setattr(watchdog, "_oeffnen", fake)
     befunde = dict(watchdog.pruefe(db))
     assert erwartet in befunde["wd_mcp"]
-    # im OAuth-Fall keine Hinweise mehr auf das Secret
     assert "SECRET" not in befunde["wd_mcp"]
-    assert "geheim" not in befunde["wd_mcp"].lower()
 
 
 def test_oauth_connector_nicht_erreichbar(db, monkeypatch, oauth_env):
@@ -275,10 +178,24 @@ def test_oauth_metadaten_auf_fremdem_host_werden_nicht_abgerufen(db, monkeypatch
     assert len(urls) == 1
 
 
-def test_oauth_ohne_issuer_ist_nicht_konfiguriert(db, monkeypatch, oauth_env):
-    """Host ohne Secret und ohne Aussteller: nichts zu pruefen, kein Alarm."""
+@pytest.mark.parametrize("leer", ["", "   "])
+def test_leerer_aussteller_ist_ein_lauter_befund(db, monkeypatch, oauth_env, leer):
+    """Host gesetzt, OIDC_ISSUER leer: der Waechter darf nicht still nichts
+    pruefen. Beide Connectoren melden, und es geht keine Anfrage raus."""
     _puls(db, 1)
-    monkeypatch.delenv("OIDC_ISSUER")
+    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
+    monkeypatch.setenv("OIDC_ISSUER", leer)
+    monkeypatch.setattr(watchdog, "_oeffnen", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(watchdog.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
+    befunde = dict(watchdog.pruefe(db))
+    assert set(befunde) == {"wd_mcp", "wd_mcp_sprachkurs"}
+    for text in befunde.values():
+        assert "OIDC_ISSUER ist leer" in text
+
+
+def test_ohne_host_ist_der_connector_nicht_konfiguriert(db, monkeypatch, kein_mcp):
+    """Ohne Host gibt es nichts zu pruefen, auch ohne Aussteller."""
+    _puls(db, 1)
     monkeypatch.setattr(watchdog, "_oeffnen", lambda *a, **k: 1 / 0)
     assert watchdog.pruefe(db) == []
 
@@ -293,103 +210,18 @@ def test_sprachkurs_oauth_nutzt_den_oeffentlichen_pfad(db, monkeypatch, kein_mcp
     assert urls[0][1] == f"https://{HOST}/sprachkurs/mcp"
 
 
-def test_sprachkurs_eigener_aussteller_hat_vorrang(db, monkeypatch, kein_mcp):
-    """Solange home-mcp noch im Secret-Modus laeuft, darf OIDC_ISSUER in
-    dessen .env nicht stehen. Der Waechter liest dann den eigenen Wert."""
+def test_beide_connectoren_werden_unabhaengig_geprueft(db, monkeypatch, oauth_env):
+    """Ein toter Sprachkurs-Connector darf den Recherche-Connector nicht verdecken."""
     _puls(db, 1)
     monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
-    monkeypatch.setenv("SPRACHKURS_MCP_OIDC_ISSUER", ISSUER)
-    monkeypatch.setenv("OIDC_ISSUER", "https://anderer.example.test")
-    fake, _ = _oauth_fake("/sprachkurs/mcp")
+    home, _ = _oauth_fake("/mcp")
+    kaputt, _ = _oauth_fake("/sprachkurs/mcp", status=404)
+
+    def fake(req, timeout=None):
+        return (kaputt if "/sprachkurs/" in req.full_url else home)(req, timeout)
+
     monkeypatch.setattr(watchdog, "_oeffnen", fake)
-    assert watchdog.pruefe(db) == []
-
-
-def _urls_sammeln(monkeypatch):
-    urls = []
-
-    def alt(req, timeout=None):
-        urls.append(("secret", req.full_url))
-        return _Antwort()
-
-    fake, oauth_urls = _oauth_fake("/mcp")
-
-    def neu(req, timeout=None):
-        urls.append(("oauth", req.full_url))
-        return fake(req, timeout)
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", alt)
-    monkeypatch.setattr(watchdog, "_oeffnen", neu)
-    return urls
-
-
-@pytest.mark.parametrize(
-    "issuer, secret, erwartet",
-    [
-        (ISSUER, "", "oauth"),
-        (ISSUER, "geheim123", "oauth"),  # OAuth gewinnt, wie im Server
-        ("", "geheim123", "secret"),
-        ("  ", "geheim123", "secret"),
-        (ISSUER, "   ", "oauth"),
-        ("", "", None),
-        ("", "  ", None),
-    ],
-)
-def test_home_connector_art_folgt_der_regel_des_servers(
-    db, monkeypatch, kein_mcp, issuer, secret, erwartet
-):
-    _puls(db, 1)
-    monkeypatch.setenv("MCP_PUBLIC_HOST", HOST)
-    monkeypatch.setenv("OIDC_ISSUER", issuer)
-    monkeypatch.setenv("MCP_SECRET", secret)
-    urls = _urls_sammeln(monkeypatch)
-    assert watchdog.pruefe(db) == []
-    if erwartet is None:
-        assert urls == []
-    else:
-        assert {art for art, _ in urls} == {erwartet}
-    if erwartet == "secret":
-        assert urls == [("secret", f"https://{HOST}/geheim123/mcp")]
-
-
-@pytest.mark.parametrize(
-    "eigener, allgemein, secret, erwartet",
-    [
-        (ISSUER, "", "", "oauth"),
-        (ISSUER, "", "geheim456", "oauth"),  # eigener Aussteller gewinnt gegen das Secret
-        ("", ISSUER, "geheim456", "secret"),  # allgemeines OIDC_ISSUER stellt nicht um
-        ("", ISSUER, "", "oauth"),  # ohne Secret gilt der Rueckfall
-        ("", "", "geheim456", "secret"),
-        ("", "", "", None),
-        ("", ISSUER, "  ", "oauth"),
-    ],
-)
-def test_sprachkurs_art_entscheidet_der_eigene_aussteller(
-    db, monkeypatch, kein_mcp, eigener, allgemein, secret, erwartet
-):
-    _puls(db, 1)
-    monkeypatch.setenv("SPRACHKURS_MCP_PUBLIC_HOST", HOST)
-    monkeypatch.setenv("SPRACHKURS_MCP_OIDC_ISSUER", eigener)
-    monkeypatch.setenv("OIDC_ISSUER", allgemein)
-    monkeypatch.setenv("SPRACHKURS_MCP_SECRET", secret)
-    urls = []
-    fake, _ = _oauth_fake("/sprachkurs/mcp")
-
-    def alt(req, timeout=None):
-        urls.append(("secret", req.full_url))
-        return _Antwort()
-
-    def neu(req, timeout=None):
-        urls.append(("oauth", req.full_url))
-        return fake(req, timeout)
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", alt)
-    monkeypatch.setattr(watchdog, "_oeffnen", neu)
-    assert watchdog.pruefe(db) == []
-    if erwartet is None:
-        assert urls == []
-    else:
-        assert {art for art, _ in urls} == {erwartet}
+    assert [m for m, _ in watchdog.pruefe(db)] == ["wd_mcp_sprachkurs"]
 
 
 @pytest.mark.parametrize(
@@ -399,8 +231,7 @@ def test_sprachkurs_art_entscheidet_der_eigene_aussteller(
         (
             {
                 "SPRACHKURS_MCP_PUBLIC_HOST": HOST,
-                "SPRACHKURS_MCP_OIDC_ISSUER": "http://zitadel.example.test",
-                "SPRACHKURS_MCP_SECRET": "geheim456",
+                "OIDC_ISSUER": "http://zitadel.example.test",
             },
             "wd_mcp_sprachkurs",
         ),
@@ -702,16 +533,12 @@ def test_keine_entwarnung_ohne_vorherigen_alarm(db, kein_mcp, mails):
     assert mails == []
 
 
-def test_entwarnung_nur_fuer_die_verschwundene_marke(db, monkeypatch, mcp_env, mails):
+def test_entwarnung_nur_fuer_die_verschwundene_marke(db, monkeypatch, oauth_env, mails):
     """Kommt der Worker zurueck, waehrend der Connector weiter tot ist, gibt
     es nur fuer den Worker Entwarnung."""
 
-    def fake(req, timeout=None):
-        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
-
-    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
-    monkeypatch.delenv("SPRACHKURS_MCP_PUBLIC_HOST", raising=False)
-    monkeypatch.delenv("SPRACHKURS_MCP_SECRET", raising=False)
+    fake, _ = _oauth_fake("/mcp", status=404)
+    monkeypatch.setattr(watchdog, "_oeffnen", fake)
     _puls(db, 30)
     watchdog.lauf(db, notifier=mails.send)
     assert len(mails) == 2
