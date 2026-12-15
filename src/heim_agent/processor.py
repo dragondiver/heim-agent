@@ -193,13 +193,20 @@ def _treffer_urls(content: Any) -> set[str]:
     return urls
 
 
+def _nutzertext(task: dict[str, Any]) -> str:
+    text = f"Aufgabe ({task['agent_type']}): {task['description']}"
+    # Folgeaufgabe auf eine Ergebnis-Mail (#142): das alte Ergebnis steht im Payload.
+    ergebnis = (task.get("payload_json") or {}).get("bisheriges_ergebnis")
+    if ergebnis:
+        text += (
+            "\n\nBisheriges Ergebnis (zur Orientierung, nicht neu suchen, "
+            f"was schon dasteht):\n{ergebnis}"
+        )
+    return text
+
+
 def process_task(client: anthropic.Anthropic, task: dict[str, Any], model: str) -> ProcessResult:
-    messages: list[dict[str, Any]] = [
-        {
-            "role": "user",
-            "content": f"Aufgabe ({task['agent_type']}): {task['description']}",
-        }
-    ]
+    messages: list[dict[str, Any]] = [{"role": "user", "content": _nutzertext(task)}]
 
     texts: list[str] = []
     treffer: set[str] = set()
