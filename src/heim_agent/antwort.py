@@ -42,6 +42,8 @@ MARKE = re.compile(r"\[#(\d+)-([A-Za-z0-9_-]{8,})\]")
 TOKEN_TAGE = 14
 SUCHTAGE = 14
 MAX_TEXT = 2000
+# Das Ergebnis der Vorgaengeraufgabe, das die Folgeaufgabe im Payload mitbekommt.
+MAX_ERGEBNIS = 6000
 
 # Zeilen, ab denen das Zitat der urspruenglichen Mail beginnt. Ohne diesen
 # Schnitt landet das alte Ergebnis in der neuen Aufgabe.
@@ -116,6 +118,23 @@ def text_herausschaelen(roh: str) -> str:
     return "\n".join(zeilen).strip()[:MAX_TEXT]
 
 
+def ergebnis_kuerzen(text: str, vorgaenger_id: int, grenze: int = MAX_ERGEBNIS) -> str:
+    """Das Ergebnis auf ``grenze`` Zeichen kuerzen, wenn moeglich am Absatzende.
+
+    Ein gekuerzter Text bekommt einen Vermerk, ueber welche ID das volle
+    Ergebnis kommt.
+    """
+    text = (text or "").strip()
+    if len(text) <= grenze:
+        return text
+    kopf = text[:grenze]
+    schnitt = kopf.rfind("\n\n")
+    # Ein Schnitt ganz am Anfang wuerde fast alles wegwerfen.
+    if schnitt > grenze // 2:
+        kopf = kopf[:schnitt]
+    return f"{kopf.rstrip()}\n\n[gekuerzt, volles Ergebnis: get_task_result {vorgaenger_id}]"
+
+
 def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) -> int:
     """Dieselbe Sache, ergaenzt — kein neues Thema.
 
@@ -124,6 +143,12 @@ def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) 
     man lockern.
     """
     heute = datetime.now(UTC).strftime("%d.%m.")
+    # Das Ergebnis gehoert nicht in description: die landet in jeder
+    # Ergebnis-Mail und im Anruf. Ohne Ergebnis bleibt der Payload leer.
+    ergebnis = ergebnis_kuerzen(original.get("result") or "", original["id"])
+    payload = (
+        {"vorgaenger_id": original["id"], "bisheriges_ergebnis": ergebnis} if ergebnis else None
+    )
     neu = queue.add_task(
         conn,
         source="mail",
@@ -131,6 +156,7 @@ def folgeaufgabe(conn: psycopg.Connection, original: dict[str, Any], text: str) 
         description=f"{original['description']}\n\nErgaenzung vom {heute}: {text}",
         deliver_via=original["deliver_via"],
         deliver_to=original["deliver_to"],
+        payload=payload,
         konsument=original["konsument"],
     )
     _verketten(conn, original["id"], neu)

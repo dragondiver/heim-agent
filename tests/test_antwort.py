@@ -182,6 +182,66 @@ def test_antwort_erzeugt_folgeaufgabe(db, imap_env, mails):
     assert neu["source"] == "mail"
 
 
+def test_folgeaufgabe_traegt_das_bisherige_ergebnis_im_payload(db, imap_env, mails):
+    """#142: das Ergebnis steht im Payload, nicht in description."""
+    task_id, token = _erledigt(db)
+    post = FakePostfach(
+        [("1", f"Re: Aufgabe erledigt [#{task_id}-{token}]", "florian@example.de", "nur Zug")]
+    )
+    antwort.hole_antworten(db, postfach=post)
+
+    neu = queue.list_tasks(db, status="queued")[-1]
+    assert neu["payload_json"] == {
+        "vorgaenger_id": task_id,
+        "bisheriges_ergebnis": "Sevedstorp in Smaland. Startort fehlt.",
+    }
+    assert "Sevedstorp" not in neu["description"]
+
+
+def test_langes_ergebnis_landet_gekuerzt_im_payload(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    absatz = "x" * 900
+    lang = "\n\n".join([absatz] * 12)  # ueber 10000 Zeichen
+    assert len(lang) > 10000
+    db.execute("UPDATE tasks SET result=%s WHERE id=%s", (lang, task_id))
+    db.commit()
+    post = FakePostfach(
+        [("1", f"Re: Aufgabe erledigt [#{task_id}-{token}]", "florian@example.de", "nur Zug")]
+    )
+    antwort.hole_antworten(db, postfach=post)
+
+    ergebnis = queue.list_tasks(db, status="queued")[-1]["payload_json"]["bisheriges_ergebnis"]
+    vermerk = f"[gekuerzt, volles Ergebnis: get_task_result {task_id}]"
+    assert ergebnis.endswith(vermerk)
+    koerper = ergebnis[: -len(vermerk)].rstrip()
+    assert len(koerper) <= antwort.MAX_ERGEBNIS
+    assert koerper.endswith("x" * 900)  # am Absatzende geschnitten
+
+
+def test_folgeaufgabe_ohne_vorgaenger_ergebnis_bleibt_wie_bisher(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    db.execute("UPDATE tasks SET result=NULL WHERE id=%s", (task_id,))
+    db.commit()
+    post = FakePostfach(
+        [("1", f"Re: Aufgabe erledigt [#{task_id}-{token}]", "florian@example.de", "nur Zug")]
+    )
+    antwort.hole_antworten(db, postfach=post)
+
+    neu = queue.list_tasks(db, status="queued")[-1]
+    assert neu["payload_json"] is None
+    assert neu["parent_task_id"] == task_id
+
+
+def test_ergebnis_kuerzen_kurzer_text_bleibt():
+    assert antwort.ergebnis_kuerzen("kurz", 7) == "kurz"
+    assert antwort.ergebnis_kuerzen("", 7) == ""
+
+
+def test_ergebnis_kuerzen_ohne_absatz_schneidet_hart():
+    out = antwort.ergebnis_kuerzen("y" * 7000, 9)
+    assert out.startswith("y" * 6000 + "\n\n[gekuerzt")
+
+
 def test_fremde_mail_wird_nicht_einmal_gelesen(db, imap_env, mails):
     """Der Kern des Spam-Schutzes: ohne Token kein Textabruf."""
     post = FakePostfach([("1", "Gewinnen Sie ein iPhone!", "spam@example.com", "Klicken Sie hier")])
@@ -266,6 +326,7 @@ def test_antwort_auf_sprachkurs_aufgabe_erzeugt_sprachkurs_folgeaufgabe(db, imap
     assert neu["deliver_via"] == "email" and neu["deliver_to"] == "karin"
     assert neu["status"] == "queued"
     assert neu["payload_json"] == {"session_id": 42, "karin_antwort": "Danke, das war toll heute!"}
+    assert "bisheriges_ergebnis" not in neu["payload_json"]  # #142 gilt nur fuer folgeaufgabe
     assert neu["parent_task_id"] == task_id
     assert queue.list_tasks(db, status="queued") == []  # keine heim-agent-Aufgabe
 

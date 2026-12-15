@@ -183,19 +183,22 @@ def claim_task() -> str:
     if t is None:
         return "Nichts zu tun — kein faelliger Agent-Task."
     log.info("claim_task: #%s", t["id"])
-    return json.dumps(
-        {
-            "id": t["id"],
-            "agent_type": t["agent_type"],
-            "description": t["description"],
-            "source": t["source"],
-            # Muss mit heraus: eine Wiederholung soll auf demselben Weg
-            # zugestellt werden wie ihr Vorgaenger.
-            "deliver_via": t["deliver_via"],
-        },
-        ensure_ascii=False,
-        default=str,
-    )
+    antwort = {
+        "id": t["id"],
+        "agent_type": t["agent_type"],
+        "description": t["description"],
+        "source": t["source"],
+        # Muss mit heraus: eine Wiederholung soll auf demselben Weg
+        # zugestellt werden wie ihr Vorgaenger.
+        "deliver_via": t["deliver_via"],
+    }
+    # Nur bei einer Folgeaufgabe auf eine Ergebnis-Mail (#142); sonst bleibt
+    # die Antwort wie sie war.
+    payload = t.get("payload_json") or {}
+    for feld in ("vorgaenger_id", "bisheriges_ergebnis"):
+        if feld in payload:
+            antwort[feld] = payload[feld]
+    return json.dumps(antwort, ensure_ascii=False, default=str)
 
 
 def complete_task(task_id: int, result: str, role_name: Figur = "") -> str:

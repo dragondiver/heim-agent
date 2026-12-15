@@ -126,6 +126,16 @@ Mehr nicht. Eine Antwort kann **kein** fremdes Thema anfangen, niemanden
 anrufen, nichts löschen und den Zustellweg nicht ändern. Wenn das eine
 Weile gut geht, kann man lockern.
 
+Nachtrag (#142): Die Folgeaufgabe bekommt zusätzlich im Payload
+`vorgaenger_id` und `bisheriges_ergebnis`, das `result` des Originals, auf
+6000 Zeichen gekappt, am Absatzende geschnitten und bei Kürzung mit dem
+Vermerk „[gekuerzt, volles Ergebnis: get_task_result <id>]“. Ohne Ergebnis
+bleibt der Payload leer. In `description` steht das Ergebnis bewusst nicht:
+die landet in jeder Ergebnis-Mail und im Anruf. `claim_task` im MCP-Server
+gibt beide Felder aus, wenn sie da sind; der Notnagel-Worker hängt sie als
+Abschnitt „Bisheriges Ergebnis“ an den Prompt. Der Sprachkurs-Fall
+(`sprachkurs_folgeaufgabe`) bleibt unverändert.
+
 ## 6. Was ehrlich offen bleibt
 
 Wer eine gültige Antwort schicken kann, bestimmt den Text einer

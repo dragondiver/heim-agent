@@ -89,6 +89,28 @@ def test_einfache_aufgabe():
     assert abs(out.cost_usd - erwartet) < 1e-9
 
 
+def _nutzertext_des_aufrufs(client):
+    return client.messages.create.call_args.kwargs["messages"][0]["content"]
+
+
+def test_folgeaufgabe_bekommt_bisheriges_ergebnis_im_prompt():
+    payload = json.dumps({"answer": "ok", "recurring": False, "next_run": None})
+    client = _mock_client(payload)
+    task = _task(payload_json={"vorgaenger_id": 5, "bisheriges_ergebnis": "Liste A, B, C"})
+    process_task(client, task, model="claude-haiku-5-5")
+    text = _nutzertext_des_aufrufs(client)
+    assert text.startswith("Aufgabe (research): Fahrzeit?")
+    assert "Bisheriges Ergebnis" in text and "Liste A, B, C" in text
+
+
+def test_aufgabe_ohne_bisheriges_ergebnis_hat_den_alten_prompt():
+    payload = json.dumps({"answer": "ok", "recurring": False, "next_run": None})
+    for task in (_task(), _task(payload_json=None), _task(payload_json={"session_id": 1})):
+        client = _mock_client(payload)
+        process_task(client, task, model="claude-haiku-5-5")
+        assert _nutzertext_des_aufrufs(client) == "Aufgabe (research): Fahrzeit?"
+
+
 def test_wiederkehrende_aufgabe_liefert_next_run():
     payload = json.dumps(
         {

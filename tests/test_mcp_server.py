@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from typing import get_args
@@ -159,6 +160,24 @@ def test_add_task_lehnt_unbekannten_zustellweg_ab(tools, db):
     out = tools.add_task(description="Wetter?", deliver_via="brieftaube")
     assert "kein Zustellweg" in out
     assert queue.list_tasks(db) == []
+
+
+def test_claim_gibt_vorgaenger_ergebnis_nur_bei_folgeaufgabe_aus(tools, db):
+    """#142: Folgeaufgabe sieht das bisherige Ergebnis, andere Aufgaben nicht."""
+    queue.add_task(db, source="mail", agent_type="research", description="normal")
+    out = json.loads(tools.claim_task())
+    assert "vorgaenger_id" not in out and "bisheriges_ergebnis" not in out
+
+    queue.add_task(
+        db,
+        source="mail",
+        agent_type="research",
+        description="Folge",
+        payload={"vorgaenger_id": 7, "bisheriges_ergebnis": "Liste A, B, C"},
+    )
+    out = json.loads(tools.claim_task())
+    assert out["vorgaenger_id"] == 7
+    assert out["bisheriges_ergebnis"] == "Liste A, B, C"
 
 
 def test_claim_nennt_den_zustellweg(tools, db):
