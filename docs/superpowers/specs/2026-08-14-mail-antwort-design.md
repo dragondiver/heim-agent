@@ -127,9 +127,9 @@ anrufen, nichts löschen und den Zustellweg nicht ändern. Wenn das eine
 Weile gut geht, kann man lockern.
 
 Nachtrag (#142): Die Folgeaufgabe bekommt zusätzlich im Payload
-`vorgaenger_id` und `bisheriges_ergebnis`, das `result` des Originals, auf
-6000 Zeichen gekappt, am Absatzende geschnitten und bei Kürzung mit dem
-Vermerk „[gekuerzt, volles Ergebnis: get_task_result <id>]“. Ohne Ergebnis
+`vorgaenger_id` und `bisheriges_ergebnis`, das `result` des Originals. Es ist
+auf 6000 Zeichen gekappt und am Absatzende geschnitten. Bei Kürzung steht der
+Vermerk „[gekuerzt, volles Ergebnis: get_task_result <id>]“ dahinter. Ohne Ergebnis
 bleibt der Payload leer. In `description` steht das Ergebnis bewusst nicht:
 die landet in jeder Ergebnis-Mail und im Anruf. `claim_task` im MCP-Server
 gibt beide Felder aus, wenn sie da sind; der Notnagel-Worker hängt sie als

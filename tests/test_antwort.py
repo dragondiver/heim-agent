@@ -237,6 +237,20 @@ def test_ergebnis_kuerzen_kurzer_text_bleibt():
     assert antwort.ergebnis_kuerzen("", 7) == ""
 
 
+def test_ergebnis_kuerzen_genau_an_der_grenze_bleibt_ungekuerzt():
+    text = "z" * 6000
+    assert antwort.ergebnis_kuerzen(text, 1) == text
+    assert antwort.ergebnis_kuerzen(text + "z", 1).endswith("get_task_result 1]")
+
+
+def test_ergebnis_kuerzen_absatz_vor_der_haelfte_zaehlt_nicht():
+    # Einziger Absatzwechsel bei 100 von 6000 Zeichen: hart schneiden.
+    text = "a" * 100 + "\n\n" + "b" * 7000
+    out = antwort.ergebnis_kuerzen(text, 1)
+    assert out.startswith("a" * 100 + "\n\n" + "b" * 100)
+    assert len(out.split("\n\n[gekuerzt")[0]) == 6000
+
+
 def test_ergebnis_kuerzen_ohne_absatz_schneidet_hart():
     out = antwort.ergebnis_kuerzen("y" * 7000, 9)
     assert out.startswith("y" * 6000 + "\n\n[gekuerzt")

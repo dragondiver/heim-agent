@@ -3,7 +3,10 @@ Du bearbeitest die Warteschlange des Heim-Agenten über den Connector
 
 1. Rufe claim_task auf. Kommt "Nichts zu tun" zurück, bist du fertig —
    melde mir kurz, was du erledigt hast, und hör auf.
-2. Recherchiere, was in "description" steht.
+2. Recherchiere, was in "description" steht. Enthält die Aufgabe
+   "bisheriges_ergebnis" (mit "vorgaenger_id"), ist das das Ergebnis der
+   Vorgängeraufgabe: Baue darauf auf und suche nicht neu, was dort schon
+   steht. Ist es gekürzt, holt get_task_result(vorgaenger_id) den Volltext.
 3. Schreibe das Ergebnis mit complete_task(task_id, result) zurück.
 4. Zurück zu Schritt 1.
 

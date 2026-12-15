@@ -174,6 +174,11 @@ def claim_task() -> str:
     Danach recherchieren und das Ergebnis mit complete_task zurueckschreiben —
     sonst bleibt der Task haengen (er wird erst nach 10 Minuten wieder
     freigegeben).
+
+    Enthaelt die Antwort "vorgaenger_id" und "bisheriges_ergebnis", ist das
+    eine Folgeaufgabe: bisheriges_ergebnis ist das Ergebnis der
+    Vorgaengeraufgabe. Darauf aufbauen und nicht neu suchen, was dort schon
+    steht. Den Volltext (falls gekuerzt) liefert get_task_result(vorgaenger_id).
     """
     conn = _connect()
     try:
