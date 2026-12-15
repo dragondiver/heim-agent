@@ -67,30 +67,6 @@ def _connect() -> psycopg.Connection:
     return db.connect(os.environ["TASKS_DATABASE_URL"], connect_timeout=5)
 
 
-class SecretPfadFilter(logging.Filter):
-    """Ersetzt den geheimen Pfad im uvicorn-Access-Log durch '<secret>'.
-
-    Das Startlog nennt das Secret schon lange nicht mehr (#40), aber
-    uvicorn protokolliert bei jedem Request die volle URL — und das
-    Journal auf raspi-agent ist persistent. Ohne diesen Filter steht das
-    Secret bei jedem Aufruf erneut auf der SD-Karte (#44).
-    """
-
-    def __init__(self, secret: str) -> None:
-        super().__init__()
-        self._secret = secret
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if record.args:
-            record.args = tuple(
-                a.replace(self._secret, "<secret>") if isinstance(a, str) else a
-                for a in record.args
-            )
-        if isinstance(record.msg, str):
-            record.msg = record.msg.replace(self._secret, "<secret>")
-        return True
-
-
 def add_task(
     description: str,
     deliver_via: Zustellweg,
@@ -311,7 +287,8 @@ def server_bauen(
     token_verifier und auth sind Konstruktor-Argumente des SDK und lassen sich
     nicht nachtraeglich setzen. Die Werkzeuge sind deshalb einfache Funktionen
     und werden hier registriert, einmal pro Server. Ohne Argumente entsteht
-    der Server fuer den Secret-Modus.
+    ein Server ohne Anmeldung; den braucht nur die Werkzeugliste (Tests,
+    deploy/tools_list.py), erreichbar ist er nie.
     """
     # MCP-SDK 2.0: MCPServer ersetzt das frühere FastMCP; Host/Port/Pfad werden
     # nicht mehr über .settings gesetzt, sondern als run()-Argumente übergeben.
@@ -321,38 +298,25 @@ def server_bauen(
     return server
 
 
-# Der Server fuer den Secret-Modus und fuer die Tests (Werkzeuge, Beschreibungen).
-# Der OAuth-Server entsteht erst in main(), weil er Umgebungswerte braucht.
+# Nur fuer die Werkzeugliste (Tests, deploy/tools_list.py). Der Server, der
+# Anfragen annimmt, entsteht erst in main(), weil er Umgebungswerte braucht.
 mcp = server_bauen()
 
 
-def betriebsart(env: dict[str, str] | None = None) -> tuple[str, oidc.OidcConfig | None]:
-    """("oauth", Konfiguration) oder ("secret", None). Wirft SystemExit, wenn
-    der Start nicht moeglich ist, mit einer Meldung, die sagt warum."""
+def oauth_konfig(env: dict[str, str] | None = None) -> oidc.OidcConfig:
+    """Die OIDC-Konfiguration aus der Umgebung. Wirft SystemExit, wenn etwas
+    fehlt, mit einer Meldung, die sagt was (nie mit einem Wert)."""
     env = os.environ if env is None else env
     try:
         config = oidc.config_aus_env(env)
     except oidc.OidcKonfigFehler as e:
         raise SystemExit(f"home-mcp startet nicht: {e}") from e
-    secret = env.get("MCP_SECRET", "").strip()
-    if oidc.betrieb(env.get("OIDC_ISSUER", ""), secret) == "oauth":
-        assert config is not None
-        if not env.get("MCP_PUBLIC_HOST", ""):
-            raise SystemExit(
-                "home-mcp startet nicht: OIDC_ISSUER ist gesetzt, MCP_PUBLIC_HOST fehlt. "
-                "Aus dem Host ergibt sich die Adresse, die claude.ai im Token-Verweis sieht."
-            )
-        if secret:
-            log.info(
-                "OIDC_ISSUER und MCP_SECRET sind gesetzt: OAuth gilt, das Secret wird ignoriert"
-            )
-        return "oauth", config
-    if oidc.betrieb("", secret) is None:
+    if not env.get("MCP_PUBLIC_HOST", "").strip():
         raise SystemExit(
-            "home-mcp startet nicht: weder OIDC_ISSUER (OAuth) noch MCP_SECRET (geheimer Pfad) "
-            "ist gesetzt. Einen von beiden in die .env eintragen, siehe docs/zitadel.md."
+            "home-mcp startet nicht: MCP_PUBLIC_HOST fehlt. "
+            "Aus dem Host ergibt sich die Adresse, die claude.ai im Token-Verweis sieht."
         )
-    return "secret", None
+    return config
 
 
 def oauth_server_bauen(config: oidc.OidcConfig, public_host: str) -> MCPServer:
@@ -389,37 +353,19 @@ def app_bauen(
 
 
 def main() -> None:
-    art, config = betriebsart()
+    config = oauth_konfig()
     port = int(os.environ.get("MCP_PORT", "8765"))
-    public_host = os.environ.get("MCP_PUBLIC_HOST", "")
+    public_host = os.environ["MCP_PUBLIC_HOST"].strip()
 
-    if art == "oauth":
-        assert config is not None
-        log.info(
-            "home-mcp lauscht auf 127.0.0.1:%s%s, OAuth (Aussteller %s, oeffentlich: %s)",
-            port,
-            OAUTH_PFAD,
-            config.issuer,
-            public_host,
-        )
-        server = oauth_server_bauen(config, public_host)
-        app = app_bauen(server, OAUTH_PFAD, public_host)
-    else:
-        secret = os.environ["MCP_SECRET"].strip()
-        # Kein Stueck des Secrets ins Log — der geheime Pfad ist die einzige
-        # Zugangskontrolle, und Logs wandern leichter als gedacht (sprachkurs#24).
-        log.info(
-            "home-mcp lauscht auf 127.0.0.1:%s/<secret, %d Zeichen>/mcp (oeffentlich: %s)",
-            port,
-            len(secret),
-            public_host or "nur lokal",
-        )
-        # uvicorn protokolliert bei jedem Request die volle URL, Secret
-        # eingeschlossen (#44), also maskiert ein Filter auf dem Access-Logger.
-        logging.getLogger("uvicorn.access").addFilter(SecretPfadFilter(secret))
-        server = mcp
-        # Der geheime Pfad IST die Zugangskontrolle: ohne ihn 404.
-        app = app_bauen(server, f"/{secret}/mcp", public_host)
+    log.info(
+        "home-mcp lauscht auf 127.0.0.1:%s%s, OAuth (Aussteller %s, oeffentlich: %s)",
+        port,
+        OAUTH_PFAD,
+        config.issuer,
+        public_host,
+    )
+    server = oauth_server_bauen(config, public_host)
+    app = app_bauen(server, OAUTH_PFAD, public_host)
     # uvicorn selbst starten statt mcp.run(): das reicht keine uvicorn-Optionen
     # durch, und ohne timeout_graceful_shutdown wartet der Stopp auf offene
     # StreamableHTTP-Sitzungen von claude.ai — am 16.09.2026 64 s, in denen

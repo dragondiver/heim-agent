@@ -28,7 +28,7 @@ JWKS_LEBENSDAUER_S = 3600
 
 
 class OidcKonfigFehler(Exception):
-    """OIDC_ISSUER ist gesetzt, aber die uebrigen Angaben fehlen."""
+    """Die OIDC-Angaben fehlen oder sind unbrauchbar."""
 
 
 @dataclass(frozen=True)
@@ -38,36 +38,23 @@ class OidcConfig:
     subjects: frozenset[str]
 
 
-def betrieb(issuer: str, secret: str) -> str | None:
-    """Die eine Regel, nach der Server und Waechter die Betriebsart waehlen.
-
-    "oauth", wenn der Aussteller gesetzt ist (auch wenn das Secret noch
-    daneben steht), sonst "secret", wenn das Secret gesetzt ist, sonst None.
-    Nur Leerraum zaehlt als nicht gesetzt.
-    """
-    if issuer.strip():
-        return "oauth"
-    if secret.strip():
-        return "secret"
-    return None
-
-
 def issuer_ist_https(issuer: str) -> bool:
     return issuer.strip().lower().startswith("https://")
 
 
-def config_aus_env(env: dict[str, str] | None = None) -> OidcConfig | None:
+def config_aus_env(env: dict[str, str] | None = None) -> OidcConfig:
     """Liest OIDC_ISSUER, OIDC_AUDIENCE und OIDC_SUBJECTS.
 
-    None heisst: OIDC_ISSUER ist nicht gesetzt, der Server laeuft im
-    Secret-Modus. Ist der Aussteller gesetzt und eine der beiden anderen
-    Angaben leer, gibt es einen Fehler. Ein Server, der jedes Token seines
-    Ausstellers annimmt, waere offener als der geheime Pfad.
+    Fehlt eine der drei Angaben, gibt es einen Fehler. Ein Server, der jedes
+    Token seines Ausstellers annimmt, ist offen.
     """
     env = os.environ if env is None else env
     issuer = env.get("OIDC_ISSUER", "").strip().rstrip("/")
     if not issuer:
-        return None
+        raise OidcKonfigFehler(
+            "OIDC_ISSUER ist leer. Der Server hat keinen anderen Zugang als OAuth "
+            "und startet deshalb nicht."
+        )
     if not issuer_ist_https(issuer):
         raise OidcKonfigFehler(
             "OIDC_ISSUER muss mit https:// beginnen. Ueber eine unverschluesselte "
@@ -82,7 +69,7 @@ def config_aus_env(env: dict[str, str] | None = None) -> OidcConfig | None:
     ]
     if fehlt:
         raise OidcKonfigFehler(
-            f"OIDC_ISSUER ist gesetzt, aber {' und '.join(fehlt)} "
+            f"{' und '.join(fehlt)} "
             f"{'ist' if len(fehlt) == 1 else 'sind'} leer. Ohne Audience und "
             "Benutzer-ID wuerde der Server jedes Token des Ausstellers annehmen; "
             "er startet deshalb nicht."

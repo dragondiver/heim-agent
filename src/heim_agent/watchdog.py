@@ -65,73 +65,45 @@ def _puls(conn: psycopg.Connection) -> str | None:
 
 def _mcp(
     host_env: str = "MCP_PUBLIC_HOST",
-    secret_env: str = "MCP_SECRET",
     marker: str = "MCP",
     pfad: str = "/mcp",
-    issuer_env: str = "OIDC_ISSUER",
-    issuer_fallback_env: str | None = None,
 ) -> str | None:
     """Antwortet der Connector auf der Adresse, die claude.ai kennt?
 
     Am 14.08. war der geheime Pfad geaendert und der Dienst neu gestartet
     worden, waehrend im Connector der alte stand. Jede Anfrage bekam 404 —
-    eine Stunde lang, ohne dass etwas davon irgendwo auftauchte.
+    eine Stunde lang, ohne dass etwas davon irgendwo auftauchte. Seit der
+    Umstellung auf OAuth (#64) gibt es keinen geheimen Pfad mehr; der
+    Ausfallmodus bleibt derselbe: Der Server antwortet nicht so, wie claude.ai
+    es erwartet.
 
-    host_env/secret_env/marker sind parametrisiert, weil es inzwischen zwei
-    MCP-Connectoren gibt (Recherche und Sprachkurs) — derselbe Ausfallmodus
-    kann beide treffen, und beide sollen denselben Notnagel haben.
+    host_env/marker/pfad sind parametrisiert, weil es zwei MCP-Connectoren
+    gibt (Recherche und Sprachkurs). Beide haengen am selben Aussteller
+    (OIDC_ISSUER) und werden gleich geprueft (_mcp_oauth). pfad ist der
+    oeffentliche Pfad.
 
-    Zwei Arten je Connector (#64), gewaehlt nach derselben Regel wie im
-    Server (oidc.betrieb): Ist issuer_env gesetzt, laeuft der Connector mit
-    OAuth und wird so geprueft (_mcp_oauth), auch wenn das Secret noch in der
-    .env steht. Sonst gilt bei gesetztem Secret der geheime Pfad.
-    issuer_fallback_env wird nur gelesen, wenn auch kein Secret gesetzt ist.
-    pfad ist der oeffentliche Pfad im OAuth-Fall.
+    Ist der Host nicht gesetzt, ist der Connector nicht konfiguriert, das ist
+    kein Ausfall. Ist der Host gesetzt und OIDC_ISSUER leer oder ohne https,
+    gibt es einen Befund: sonst wuerde der Waechter nichts pruefen und
+    schweigen.
     """
     host = os.environ.get(host_env, "")
-    secret = os.environ.get(secret_env, "").strip()
     if not host:
         return None  # nicht konfiguriert ist kein Ausfall
-    issuer = os.environ.get(issuer_env, "").strip()
-    if not issuer and not secret and issuer_fallback_env:
-        issuer = os.environ.get(issuer_fallback_env, "").strip()
-    art = oidc.betrieb(issuer, secret)
-    if art is None:
-        return None
-    if art == "oauth":
-        if not oidc.issuer_ist_https(issuer):
-            return (
-                f"Der {marker}-Connector wird nicht geprueft: der Aussteller "
-                f"({issuer_env}) beginnt nicht mit https://. Der Server selbst "
-                "startet damit auch nicht.\n\nPruefen: die .env auf dem Pi."
-            )
-        return _mcp_oauth(host, pfad, issuer.rstrip("/"), marker, host_env)
-    url = f"https://{host}/{secret}/mcp"
-    daten = _INIT_ANFRAGE
-    req = urllib.request.Request(
-        url,
-        data=daten,
-        method="POST",
-        headers={**_KOPF, "User-Agent": notify.USER_AGENT},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=20) as antwort:
-            if 200 <= antwort.status < 300:
-                return None
-            grund = f"Antwort {antwort.status}"
-    except urllib.error.HTTPError as e:
-        grund = f"Antwort {e.code}"
-    except (urllib.error.URLError, OSError) as e:
-        grund = f"nicht erreichbar ({e})"
-
-    return (
-        f"Der {marker}-Connector antwortet nicht wie erwartet: {grund}.\n\n"
-        "In claude.ai sieht das aus, als waere der Server tot. Haeufigste "
-        f"Ursache: {secret_env} wurde geaendert, im Connector steht noch der "
-        "alte Pfad. Die richtige URL steht auf dem Pi:\n"
-        f'  cd heim-agent && . ./.env && echo "https://${host_env}/${secret_env}/mcp"\n\n'
-        "Pruefen: systemctl status home-mcp; tailscale funnel status"
-    )
+    issuer = os.environ.get("OIDC_ISSUER", "").strip()
+    if not issuer:
+        return (
+            f"Der {marker}-Connector wird nicht geprueft: OIDC_ISSUER ist leer. "
+            "Ohne Aussteller startet home-mcp nicht, und der Waechter weiss nicht, "
+            "was er erwarten soll.\n\nPruefen: die .env auf dem Pi."
+        )
+    if not oidc.issuer_ist_https(issuer):
+        return (
+            f"Der {marker}-Connector wird nicht geprueft: OIDC_ISSUER beginnt "
+            "nicht mit https://. Der Server selbst startet damit auch nicht."
+            "\n\nPruefen: die .env auf dem Pi."
+        )
+    return _mcp_oauth(host, pfad, issuer.rstrip("/"), marker, host_env)
 
 
 _INIT_ANFRAGE = json.dumps(
@@ -337,12 +309,9 @@ def pruefe(conn: psycopg.Connection) -> list[tuple[str, str]]:
             "wd_mcp_sprachkurs",
             lambda: _mcp(
                 "SPRACHKURS_MCP_PUBLIC_HOST",
-                "SPRACHKURS_MCP_SECRET",
                 "Sprachkurs-MCP",
                 # Der Funnel schneidet /sprachkurs ab, von aussen steht es davor.
                 pfad="/sprachkurs/mcp",
-                issuer_env="SPRACHKURS_MCP_OIDC_ISSUER",
-                issuer_fallback_env="OIDC_ISSUER",
             ),
         ),
         ("wd_liegengeblieben", lambda: _liegengeblieben(conn)),

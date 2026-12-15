@@ -1,9 +1,9 @@
 # Anmeldung am MCP-Server über Zitadel
 
-Bis jetzt hängt der Zugang zu `home-mcp` an einem geheimen Pfad in der URL
-(`/<MCP_SECRET>/mcp`). Wer die URL kennt, hat die Queue. Mit OAuth steht nichts
-Geheimes mehr in der URL: claude.ai meldet sich bei Zitadel an und schickt bei
-jeder Anfrage ein Token mit. Der Server prüft das Token selbst (Issue #64).
+Der Zugang zu `home-mcp` (und `sprachkurs-mcp`) läuft über OAuth. Es steht
+nichts Geheimes in der URL: claude.ai meldet sich bei Zitadel an und schickt bei
+jeder Anfrage ein Token mit. Der Server prüft das Token selbst (Issue #64). Der
+frühere geheime Pfad in der URL ist ausgebaut.
 
 ## Wie es funktioniert
 
@@ -22,23 +22,13 @@ jeder Anfrage ein Token mit. Der Server prüft das Token selbst (Issue #64).
   (zum Beispiel `ExpiredSignatureError`), bei einem fremden Benutzer die
   letzten vier Stellen seiner ID.
 
-## Zwei Betriebsarten
+## Pflichtangaben
 
-Welche gilt, entscheidet die `.env` beim Start.
-
-| Betriebsart | `.env` | Pfad |
-|---|---|---|
-| Geheimer Pfad (bisher) | `MCP_SECRET` gesetzt, `OIDC_ISSUER` leer | `/<MCP_SECRET>/mcp` |
-| OAuth | `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_SUBJECTS`, `MCP_PUBLIC_HOST` gesetzt | `/mcp` |
-
-- Ist `OIDC_ISSUER` gesetzt, gilt OAuth, auch wenn `MCP_SECRET` noch drinsteht.
-  Der Server schreibt das beim Start ins Log. Der Watchdog wendet dieselbe
-  Regel an (`oidc.betrieb`). Nur Leerraum zählt als nicht gesetzt.
-- `OIDC_ISSUER` muss mit `https://` beginnen, sonst startet der Server nicht.
-- Ist `OIDC_ISSUER` gesetzt und `OIDC_AUDIENCE`, `OIDC_SUBJECTS` oder
-  `MCP_PUBLIC_HOST` leer, startet der Server nicht. Ohne Audience und
-  Benutzer-ID nähme er jedes Token der Instanz an.
-- Ist keins von beiden gesetzt, startet der Server nicht.
+Die `.env` braucht `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_SUBJECTS` und
+`MCP_PUBLIC_HOST`. Fehlt eine, startet der Server nicht und nennt im Journal,
+welche. Ohne Audience und Benutzer-ID nähme er jedes Token der Instanz an.
+`OIDC_ISSUER` muss mit `https://` beginnen. Nur Leerraum zählt als nicht
+gesetzt.
 
 `OIDC_ISSUER` ist die Adresse der Zitadel-Instanz, ohne Schrägstrich am Ende:
 `https://<instanz>.zitadel.cloud`. `OIDC_SUBJECTS` ist eine kommagetrennte Liste.
@@ -88,52 +78,26 @@ Der Tailscale-Funnel braucht für `home-mcp` nichts Neues: `/mcp` und
 auf Port 8765. Für `sprachkurs-mcp` (anderes Repo) braucht der Funnel einen
 eigenen Pfad für die Metadaten, weil das SDK sie an der Wurzel des Hosts sucht.
 
-## Umschalten
+## Rückweg
 
-Das macht der Orchestrator mit Florian, nicht der Code.
-
-1. In 1Password (Environment `heim-agent/.env`) `OIDC_ISSUER`, `OIDC_AUDIENCE`,
-   `OIDC_SUBJECTS` eintragen und `MCP_SECRET` leeren. `MCP_PUBLIC_HOST` ist
-   schon gesetzt.
-2. `deploy/pi-env-push.sh heim-agent`.
-3. `sudo systemctl restart home-mcp` auf raspi-agent.
-4. Im Journal steht `home-mcp lauscht auf 127.0.0.1:8765/mcp, OAuth`.
-5. Von außen prüfen, ohne Token:
-   `curl -si -X POST https://<MCP_PUBLIC_HOST>/mcp -H 'Content-Type: application/json' -d '{}'`
-   muss 401 mit `resource_metadata` im `WWW-Authenticate` liefern.
-6. Den Connector in claude.ai neu anlegen (neue URL) und einen Werkzeugaufruf
-   machen. Die Routine auf den neuen Connector umhängen.
-
-Reihenfolge: erst `sprachkurs-mcp`, `home-mcp` erst, wenn dort ein Token-Refresh
-einmal sauber durchgelaufen ist. Solange `home-mcp` noch im Secret-Modus läuft,
-darf `OIDC_ISSUER` in dieser `.env` nicht stehen (es würde `home-mcp`
-umschalten). Der Watchdog liest für den Sprachkurs-Connector dann
-`SPRACHKURS_MCP_OIDC_ISSUER`.
-
-Rückweg: `OIDC_ISSUER` leeren, `MCP_SECRET` wieder eintragen, `pi-env-push.sh`,
-Neustart. Der Connector in claude.ai muss dann wieder die alte URL mit dem
-geheimen Pfad bekommen. Der Secret-Modus wird in einem eigenen Schritt
-entfernt, wenn beide Server stabil auf OAuth laufen.
+Es gibt keinen Schalter mehr. Wer zum geheimen Pfad zurück will, macht den PR
+zum Ausbau des Secret-Modus rückgängig (Revert) und holt das Secret aus
+1Password. Der Connector in claude.ai braucht dann wieder die alte URL mit dem
+geheimen Pfad.
 
 ## Watchdog
 
-`watchdog.py` prüft jeden Connector nach derselben Regel wie der Server:
+`watchdog.py` prüft beide Connectoren auf die OAuth-Art. POST auf den
+öffentlichen Pfad ohne Token. Erwartet wird 401 mit `resource_metadata` im
+`WWW-Authenticate`, und die Metadaten müssen den Aussteller nennen. Redirects
+folgt der Watchdog nicht, ein Redirect ist ein Befund. Der Pfad ist `/mcp` für
+`home-mcp` und `/sprachkurs/mcp` für den Sprachkurs. Einen Werkzeugaufruf prüft
+der Watchdog nicht, dafür bräuchte er ein Token.
 
-- Aussteller gesetzt: OAuth-Prüfung, auch wenn das Secret noch in der `.env`
-  steht. POST auf den öffentlichen Pfad ohne Token. Erwartet wird 401 mit
-  `resource_metadata` im `WWW-Authenticate`, und die Metadaten müssen den
-  Aussteller nennen. Redirects folgt der Watchdog nicht, ein Redirect ist ein
-  Befund. Der Pfad ist `/mcp` für `home-mcp` und `/sprachkurs/mcp` für den
-  Sprachkurs. Einen Werkzeugaufruf prüft der Watchdog nicht, dafür bräuchte er
-  ein Token. Beginnt der Aussteller nicht mit `https://`, gibt es einen Befund
-  und keine Anfrage.
-- Kein Aussteller, Secret gesetzt: Anfrage an den geheimen Pfad wie bisher.
-- Beides leer: nichts zu prüfen.
-
-Für `home-mcp` entscheidet `OIDC_ISSUER`. Für den Sprachkurs entscheidet
-`SPRACHKURS_MCP_OIDC_ISSUER` gegenüber `SPRACHKURS_MCP_SECRET`. Das allgemeine
-`OIDC_ISSUER` stellt den Sprachkurs nicht um, solange `SPRACHKURS_MCP_SECRET`
-gesetzt ist. Erst wenn das Secret leer ist, gilt es als Rückfall.
+Der Aussteller kommt für beide aus `OIDC_ISSUER`. Ist `OIDC_ISSUER` leer oder
+beginnt nicht mit `https://`, meldet der Watchdog das als Befund und stellt
+keine Anfrage. Ein Connector, dessen Host nicht gesetzt ist, gilt als nicht
+konfiguriert und wird nicht geprüft.
 
 ## Wenn die Anmeldung abgelaufen ist
 

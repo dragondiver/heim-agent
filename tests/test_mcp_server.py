@@ -1,4 +1,3 @@
-import logging
 import os
 from datetime import UTC, datetime, timedelta
 from typing import get_args
@@ -8,7 +7,7 @@ import pytest
 
 import heim_agent.mcp_server as srv
 from heim_agent import queue
-from heim_agent.mcp_server import Figur, SecretPfadFilter
+from heim_agent.mcp_server import Figur
 
 
 @pytest.fixture
@@ -258,44 +257,16 @@ def test_berlinerin_ist_keine_bekannte_figur_mehr(tools, db):
     assert "Camille" not in get_args(Figur)
 
 
-def test_secret_pfad_filter_maskiert_uvicorn_access_log():
-    """#44: uvicorn schreibt bei jedem Request die volle URL — der Filter
-    muss die Wirkung zeigen (die formatierte Log-Zeile), nicht nur existieren."""
-    secret = "sehrGeheimerPfad123"  # gitleaks:allow — Test-Fixture, kein echtes Secret
-    logger = logging.getLogger("test.uvicorn.access")
-    logger.addFilter(SecretPfadFilter(secret))
-    handler = logging.Handler()
-    ausgaben: list[str] = []
-    handler.emit = lambda record: ausgaben.append(record.getMessage())  # type: ignore[method-assign]
-    logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
-
-    # Exakt das Format, das uvicorn fuer das Access-Log verwendet
-    # (uvicorn/protocols/http/h11_impl.py).
-    logger.info(
-        '%s - "%s %s HTTP/%s" %d',
-        "10.0.0.5:0",
-        "POST",
-        f"/{secret}/mcp",
-        "1.1",
-        200,
-    )
-
-    assert len(ausgaben) == 1
-    assert secret not in ausgaben[0]
-    assert "<secret>" in ausgaben[0]
-    assert "10.0.0.5:0" in ausgaben[0]  # IP und Status bleiben erhalten
-    assert "200" in ausgaben[0]
-
-
 def test_main_startet_uvicorn_mit_kurzem_graceful_shutdown(monkeypatch):
     """#55: mcp.run() reicht keine uvicorn-Optionen durch, deshalb startet
     main() uvicorn selbst — mit timeout_graceful_shutdown, sonst wartet der
     Stopp bis zu 90 s auf eine offene claude.ai-Sitzung (502 am Funnel)."""
     from heim_agent import mcp_server
 
-    monkeypatch.delenv("OIDC_ISSUER", raising=False)
-    monkeypatch.setenv("MCP_SECRET", "s3cret")
+    monkeypatch.setenv("OIDC_ISSUER", "https://zitadel.example.test")
+    monkeypatch.setenv("OIDC_AUDIENCE", "projekt-123")
+    monkeypatch.setenv("OIDC_SUBJECTS", "benutzer-4711")
+    monkeypatch.setenv("MCP_PUBLIC_HOST", "mcp.example.test")
     monkeypatch.setenv("MCP_PORT", "8999")
     aufrufe: list[dict] = []
     monkeypatch.setattr(

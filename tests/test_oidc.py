@@ -131,6 +131,22 @@ def test_alg_none(verifier):
     assert verifier.pruefen(token) is None
 
 
+def test_decode_erlaubt_nur_rs256(verifier, privat, monkeypatch):
+    """Die Verhaltenstests oben bleiben auch gruen, wenn die Liste erweitert
+    wird (PyJWT lehnt HS256 mit einem RSA-Schluessel selbst ab). Deshalb haelt
+    dieser Test die Liste selbst fest: genau RS256, bei jedem Aufruf."""
+    aufrufe = []
+    echt = jwt.decode
+
+    def aufzeichnen(*args, **kwargs):
+        aufrufe.append(kwargs.get("algorithms"))
+        return echt(*args, **kwargs)
+
+    monkeypatch.setattr(oidc.jwt, "decode", aufzeichnen)
+    assert verifier.pruefen(_token(privat)) is not None
+    assert aufrufe == [["RS256"]]
+
+
 def test_hs256_mit_oeffentlichem_schluessel(verifier, privat):
     """Klassischer Angriff: das Token mit dem oeffentlichen Schluessel als
     HMAC-Geheimnis signieren. algorithms=["RS256"] muss es abweisen."""
@@ -174,9 +190,10 @@ def test_log_enthaelt_kein_token_und_nur_vier_stellen_der_id(verifier, privat, c
 # --- Konfiguration -----------------------------------------------------------
 
 
-def test_config_ohne_issuer_ist_none():
-    assert oidc.config_aus_env({}) is None
-    assert oidc.config_aus_env({"OIDC_ISSUER": "  ", "OIDC_AUDIENCE": "x"}) is None
+@pytest.mark.parametrize("env", [{}, {"OIDC_ISSUER": "  ", "OIDC_AUDIENCE": "x"}])
+def test_config_ohne_issuer_verweigert(env):
+    with pytest.raises(oidc.OidcKonfigFehler, match="OIDC_ISSUER ist leer"):
+        oidc.config_aus_env(env)
 
 
 def test_config_vollstaendig():
@@ -209,7 +226,7 @@ def test_config_unvollstaendig_verweigert(env, fehlt):
         oidc.config_aus_env(env)
 
 
-# --- Betriebsarten -----------------------------------------------------------
+# --- Start -----------------------------------------------------------
 
 OAUTH_ENV = {
     "OIDC_ISSUER": ISSUER,
@@ -219,52 +236,37 @@ OAUTH_ENV = {
 }
 
 
-def test_betriebsart_oauth():
-    art, config = srv.betriebsart(dict(OAUTH_ENV))
-    assert art == "oauth" and config.issuer == ISSUER
+def test_oauth_konfig_vollstaendig():
+    config = srv.oauth_konfig(dict(OAUTH_ENV))
+    assert config.issuer == ISSUER and config.audience == AUDIENCE
 
 
-def test_betriebsart_secret():
-    assert srv.betriebsart({"MCP_SECRET": "s"}) == ("secret", None)
+def test_start_ohne_aussteller_scheitert():
+    with pytest.raises(SystemExit, match="OIDC_ISSUER ist leer"):
+        srv.oauth_konfig({"MCP_PUBLIC_HOST": "x"})
 
 
-def test_secret_nur_leerraum_zaehlt_als_nicht_gesetzt():
-    with pytest.raises(SystemExit, match="weder OIDC_ISSUER"):
-        srv.betriebsart({"MCP_SECRET": "  \t "})
-    assert srv.betriebsart({"MCP_SECRET": " s "}) == ("secret", None)
-
-
-def test_oauth_gewinnt_auch_gegen_leeres_secret():
-    assert srv.betriebsart({**OAUTH_ENV, "MCP_SECRET": "  "})[0] == "oauth"
-
-
-def test_start_ohne_beides_scheitert():
-    with pytest.raises(SystemExit, match="weder OIDC_ISSUER"):
-        srv.betriebsart({"MCP_PUBLIC_HOST": "x"})
+def test_start_ohne_aussteller_nennt_keine_werte():
+    env = {**OAUTH_ENV, "OIDC_ISSUER": "", "OIDC_AUDIENCE": "geheime-projekt-id"}
+    with pytest.raises(SystemExit) as e:
+        srv.oauth_konfig(env)
+    assert "geheime-projekt-id" not in str(e.value)
 
 
 def test_oauth_ohne_audience_scheitert():
     env = {k: v for k, v in OAUTH_ENV.items() if k != "OIDC_AUDIENCE"}
     with pytest.raises(SystemExit, match="OIDC_AUDIENCE"):
-        srv.betriebsart(env)
+        srv.oauth_konfig(env)
 
 
 def test_oauth_ohne_public_host_scheitert():
     env = {k: v for k, v in OAUTH_ENV.items() if k != "MCP_PUBLIC_HOST"}
     with pytest.raises(SystemExit, match="MCP_PUBLIC_HOST"):
-        srv.betriebsart(env)
-
-
-def test_beides_gesetzt_oauth_gewinnt_und_logzeile(caplog):
-    caplog.set_level(logging.INFO)
-    art, _ = srv.betriebsart({**OAUTH_ENV, "MCP_SECRET": "s"})
-    assert art == "oauth"
-    assert "OAuth gilt" in caplog.text
-    assert "MCP_SECRET" in caplog.text and "s'" not in caplog.text
+        srv.oauth_konfig(env)
 
 
 def _main_starten(monkeypatch, env):
-    for k in ("OIDC_ISSUER", "OIDC_AUDIENCE", "OIDC_SUBJECTS", "MCP_SECRET", "MCP_PUBLIC_HOST"):
+    for k in ("OIDC_ISSUER", "OIDC_AUDIENCE", "OIDC_SUBJECTS", "MCP_PUBLIC_HOST"):
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
@@ -281,7 +283,7 @@ def test_main_oauth_baut_app_ohne_secret_pfad(monkeypatch):
         assert c.post("/irgendwas/mcp", json={}).status_code == 404
 
 
-def test_main_ohne_beides_scheitert(monkeypatch):
+def test_main_ohne_oidc_scheitert(monkeypatch):
     with pytest.raises(SystemExit):
         _main_starten(monkeypatch, {})
 
@@ -346,16 +348,7 @@ def test_app_mit_gueltigem_token_kommt_durch(oauth_app, privat):
     assert "agent-tasks" in r.text
 
 
-def test_secret_modus_app_antwortet_nur_am_geheimen_pfad(monkeypatch):
-    app = _main_starten(
-        monkeypatch, {"MCP_SECRET": "geheim", "MCP_PUBLIC_HOST": "mcp.example.test"}
-    )
-    with TestClient(app, base_url="https://mcp.example.test") as c:
-        assert c.post("/geheim/mcp", json=INIT, headers=KOPF).status_code == 200
-        assert c.post("/mcp", json=INIT, headers=KOPF).status_code == 404
-
-
-def test_werkzeuge_in_beiden_servern_gleich(config, verifier):
+def test_werkzeuge_im_server_und_in_der_liste_gleich(config, verifier):
     oauth = srv.oauth_server_bauen(config, "mcp.example.test")
     namen = lambda s: sorted(t.name for t in asyncio.run(s.list_tools()))  # noqa: E731
     assert namen(oauth) == namen(srv.mcp) == sorted(f.__name__ for f in srv.WERKZEUGE)
