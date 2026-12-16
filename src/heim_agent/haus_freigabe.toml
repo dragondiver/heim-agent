@@ -1,0 +1,36 @@
+# Freigabeliste fuer die Haus-Werkzeuge von home-mcp (#83).
+#
+# Nur was hier steht, kann claude.ai lesen oder schalten. Alles andere lehnt
+# haus.py ab, bevor Home Assistant ueberhaupt angesprochen wird. Neue Eintraege
+# brauchen einen Neustart von home-mcp (die Datei wird beim Start geladen).
+#
+# Je Eintrag:
+#   id       Entity-ID aus Home Assistant (Domain cover, light oder switch)
+#   name     Klartext fuer claude.ai (steht in haus_zustand)
+#   aktionen erlaubte Aktionen, je Domain:
+#              cover:  open, close, stop, position
+#              light:  on, off
+#              switch: on, off
+#
+# Entity-IDs stammen aus der Registry von HA (heim-agent#83, Befund 04.10.2026).
+# Die zweite Rollade (Kueche links) fehlt, weil ihre ID nicht belegt ist.
+
+[[entity]]
+id = "cover.wohnzimmer_jalousie_links"
+name = "Jalousie links (Wohnzimmer)"
+aktionen = ["open", "close", "stop", "position"]
+
+[[entity]]
+id = "cover.wohnzimmer_jalousie_rechts"
+name = "Jalousie rechts (Wohnzimmer)"
+aktionen = ["open", "close", "stop", "position"]
+
+[[entity]]
+id = "cover.kuche_rolladen_rechts_roladen_rechts"
+name = "Rolladen rechts (Kueche)"
+aktionen = ["open", "close", "stop", "position"]
+
+[[entity]]
+id = "switch.buro_steckdose_buro_steckdose_2"
+name = "Steckdose 2 (Buero)"
+aktionen = ["on", "off"]

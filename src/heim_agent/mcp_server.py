@@ -1,4 +1,4 @@
-"""home-mcp — die Hände für claude.ai. Nur Queue-Werkzeuge, kein Shell, kein FS."""
+"""home-mcp — die Hände für claude.ai. Queue-Werkzeuge und freigegebene Haus-Werkzeuge (haus.py), kein Shell, kein FS."""
 
 import json
 import logging
@@ -16,6 +16,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
 from heim_agent import db, oidc, queue
+from heim_agent.haus import haus_schalten, haus_zustand
 from heim_agent.notify import PERSONEN, ziel_erlaubt
 
 load_dotenv()
@@ -284,7 +285,16 @@ def cancel_task(task_id: int) -> str:
     )
 
 
-WERKZEUGE = (add_task, list_tasks, claim_task, complete_task, get_task_result, cancel_task)
+WERKZEUGE = (
+    add_task,
+    list_tasks,
+    claim_task,
+    complete_task,
+    get_task_result,
+    cancel_task,
+    haus_zustand,
+    haus_schalten,
+)
 
 
 def server_bauen(

@@ -12,7 +12,7 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 
 | systemd-Einheit | Was sie tut |
 |---|---|
-| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): nur Queue-Werkzeuge, kein Shell, kein Dateisystem. Zugang per OAuth über Zitadel, siehe „Zugang zu den MCP-Servern“ |
+| `home-mcp` | MCP-Server für claude.ai (`mcp_server.py`): Queue-Werkzeuge und die freigegebenen Haus-Werkzeuge (siehe „Haus schalten“), kein Shell, kein Dateisystem. Zugang per OAuth über Zitadel, siehe „Zugang zu den MCP-Servern“ |
 | `heim-worker` | Zusteller und Notnagel (`worker.py`): stellt Ergebnisse zu, feuert die Routine, holt Mail-Antworten per IMAP |
 | `heim-watchdog.timer` | alle 10 Minuten `watchdog.py`: Herzschlag, MCP-Erreichbarkeit (je Connector: 401 mit Metadaten ohne Token), liegengebliebene Ergebnisse |
 | `heim-alarm@` | Mail, wenn der Watchdog-Lauf selbst fehlschlägt (`OnFailure=` an `heim-watchdog.service`, `alarm.py`) |
@@ -29,6 +29,7 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 | `src/heim_agent/routine.py` | ruft die Claude-Routine per Fire-URL, wenn Arbeit da ist |
 | `src/heim_agent/processor.py` | Notnagel: erledigt eine Aufgabe selbst mit Haiku und Web-Suche |
 | `src/heim_agent/ha_sensor.py` | Queue-Länge als Sensor an Home Assistant |
+| `src/heim_agent/haus.py`, `haus_freigabe.toml` | Haus-Werkzeuge von `home-mcp` und ihre Freigabeliste |
 | `db/` | `schema.sql`, `bootstrap.sql` |
 | `deploy/` | systemd-Einheiten, `push.sh`, `pi-env-push.sh`, `install.sh`, `pi-status/`, `net-watchdog/` (Netz-Wächter) |
 | `docs/superpowers/` | Specs und Pläne; `docs/archiv/` hält die alte Liste offener Punkte vom August |
@@ -118,6 +119,37 @@ ID und Secret der Zitadel-Anwendung. `OIDC_ISSUER`, `OIDC_AUDIENCE` (Projekt-ID)
 `OIDC_SUBJECTS` (erlaubte Benutzer-IDs) und `MCP_PUBLIC_HOST` sind Pflicht;
 fehlt eins, startet der Server nicht. Einrichtung und Fehlersuche:
 `docs/zitadel.md`.
+
+## Haus schalten
+
+`home-mcp` bietet zwei Werkzeuge für Home Assistant (#83): `haus_zustand` liest
+den Zustand der freigegebenen Geräte, `haus_schalten` öffnet, schließt, stoppt
+oder fährt eine Jalousie auf eine Position (`position`, 0 bis 100) und schaltet
+Steckdosen und Lichter ein oder aus. Der Weg läuft über `home-mcp`, Home
+Assistant selbst ist nicht aus dem Internet erreichbar. `home-mcp` ruft HA per
+REST im Heimnetz auf, mit `HA_URL` und `HA_TOKEN`. Auf dem Pi kommen beide aus
+`/etc/pi-status.env`, das `home-mcp.service` zusätzlich einliest.
+
+Der Token hat in HA volle Rechte. Begrenzt wird deshalb im Code:
+`src/heim_agent/haus_freigabe.toml` listet jedes Gerät mit Entity-ID und den
+erlaubten Aktionen. Alles andere weist `haus.py` ab, bevor HA etwas davon
+erfährt. Es gibt keinen freien Dienstaufruf; den HA-Dienst bestimmt der Code aus
+Domain und Aktion (`cover`: `open_cover`, `close_cover`, `stop_cover`,
+`set_cover_position`; `light` und `switch`: `turn_on`, `turn_off`). Jeder
+Schaltaufruf steht im Journal von `home-mcp` mit Benutzer-Kürzel, Gerät, Aktion
+und Ergebnis (`journalctl -u home-mcp | grep haus_schalten`).
+
+Ein Gerät ergänzen: einen `[[entity]]`-Block in `haus_freigabe.toml` anlegen
+(Entity-ID aus HA, Klartext-Name, `aktionen`), Tests laufen lassen, deployen und
+`home-mcp` neu starten. Domains außer `cover`, `light` und `switch` lehnt das
+Laden der Datei ab; ein Tippfehler lässt den Dienst nicht starten.
+
+Handprobe nach dem Deploy: in claude.ai den Connector neu laden, dann
+„Fahr die Jalousie links im Wohnzimmer auf 50 Prozent und danach wieder ganz
+auf“ sagen. Prüfen, dass die Jalousie fährt, `haus_zustand` die Position
+meldet und das Journal beide Aufrufe zeigt. Zum Gegentest ein Gerät nennen, das
+nicht in der Liste steht (zum Beispiel die Haustür): die Antwort muss „nicht
+freigegeben“ lauten.
 
 ## Deploy
 
