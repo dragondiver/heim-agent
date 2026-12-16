@@ -24,7 +24,7 @@ Ergebnisse per Mail oder Rückruf aus. Läuft auf `raspi-agent.local`.
 |---|---|
 | `src/heim_agent/queue.py` | die Queue auf der Tabelle `tasks` — der Vertrag zwischen Telefon, MCP und Worker |
 | `src/heim_agent/deliver.py`, `notify.py` | Zustellung per Rückruf (telefon-ai, Elektra) oder Mail über Resend |
-| `src/heim_agent/antwort.py` | Antwort auf eine Ergebnis-Mail legt eine Folgeaufgabe an |
+| `src/heim_agent/antwort.py` | Antwort auf eine Ergebnis-Mail legt eine Folgeaufgabe an, mit `vorgaenger_id` und `bisheriges_ergebnis` im Payload |
 | `src/heim_agent/oidc.py` | Token-Prüfung für `home-mcp` im OAuth-Modus (Signatur, Aussteller, Audience, Benutzer-ID) |
 | `src/heim_agent/routine.py` | ruft die Claude-Routine per Fire-URL, wenn Arbeit da ist |
 | `src/heim_agent/processor.py` | Notnagel: erledigt eine Aufgabe selbst mit Haiku und Web-Suche |
@@ -98,6 +98,12 @@ daraus eine Folgeaufgabe für den Sprachkurs-Worker an (`konsument =
 Issue #52). Florian bekommt dazu eine Meldung — `ANTWORT_MELDUNG_SPRACHKURS=0`
 schaltet nur die Meldung ab, die Folgeaufgabe entsteht trotzdem. Standard ist
 `1`, die Variable muss nicht gesetzt werden.
+
+Jede Folgeaufgabe auf eine Ergebnis-Mail trägt im Payload `vorgaenger_id` (die Aufgabe, auf
+die geantwortet wurde) und `bisheriges_ergebnis` (deren Ergebnis, höchstens 6000 Zeichen,
+am Absatzende gekürzt; Issue #142, #145). So weiß der Worker, worauf sich die Antwort
+bezieht. Ist das Ergebnis gekürzt, steht am Ende ein Hinweis auf `get_task_result` mit der
+`vorgaenger_id`. Der Prompt dazu steht in `docs/coworkerprompt.txt`.
 
 ## Zugang zu den MCP-Servern
 
