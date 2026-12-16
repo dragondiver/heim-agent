@@ -39,6 +39,8 @@ CALLBACK_ATTEMPTS = 3
 # (Florian, 13.09.2026: 3700 Zeichen am Stueck waren zu viel). Gleicher Wert
 # wie LANG_ZEICHEN in rundfunk.
 LANG_ZEICHEN = 600
+# Betreff einer per_mail_schicken-Mail, wie MAIL_BETREFF_MAX in ki-telefon.
+MAIL_BETREFF_MAX = 200
 CALLBACK_WAIT_MINUTES = [0, 2, 5]
 
 
@@ -190,7 +192,6 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
         )
         ziel = ""
     kopfzeile = f"{hinweis}\n\n" if hinweis else ""
-    token = antwort.token_erzeugen(conn, task["id"])
     ruecklauf = os.environ.get("NOTIFY_REPLY_TO") or os.environ.get("IMAP_USER", "")
     hinweis_antwort = (
         "\n\nDu kannst auf diese Mail antworten — daraus wird eine Folgeaufgabe zur selben Sache."
@@ -208,12 +209,25 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
     # Betreff, sonst kann antwort.py die Antwort keiner Aufgabe zuordnen
     # (§4.9 galt bis dahin: Reply-Flow fuer Karin geschlossen). Der Rest
     # bleibt blank: kein Antwort-Hinweis im Text, kein "[Heim-Agent] "-Praefix.
-    if task["agent_type"] == "sprachkurs_auswertung":
+    #
+    # Mail aus ki-telefon `per_mail_schicken` (#74): eine Zusammenfassung aus dem
+    # Telefonat, kein Auftrag. Betreff genau der des Modells, nur Kopfzeile und
+    # Text, keine Marke und kein Antwort-Hinweis, kein "[Heim-Agent] "-Praefix.
+    # Ohne Marke ordnet antwort.py eine Antwort keiner Aufgabe zu und ignoriert
+    # sie; reply_token der Zeile bleibt leer.
+    if (task.get("payload_json") or {}).get("quelle") == "per_mail_schicken":
+        betreff = " ".join((task["description"] or "").split())[:MAIL_BETREFF_MAX]
+        text = f"{kopfzeile}{task['result']}"
+        praefix = False
+        auszeichnung = text
+    elif task["agent_type"] == "sprachkurs_auswertung":
+        token = antwort.token_erzeugen(conn, task["id"])
         betreff = f"Französisch mit Camille [#{task['id']}-{token}]"
         text = f"{kopfzeile}{task['result']}"
         praefix = False
         auszeichnung = text
     else:
+        token = antwort.token_erzeugen(conn, task["id"])
         betreff = f"Aufgabe erledigt [#{task['id']}-{token}]"
         text = f"{kopfzeile}{task['description']}\n\nErgebnis:\n{task['result']}{hinweis_antwort}"
         praefix = True
