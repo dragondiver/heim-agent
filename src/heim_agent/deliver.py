@@ -211,12 +211,18 @@ def _mail(conn: psycopg.Connection, task: dict[str, Any], hinweis: str = "") -> 
     # bleibt blank: kein Antwort-Hinweis im Text, kein "[Heim-Agent] "-Praefix.
     #
     # Mail aus ki-telefon `per_mail_schicken` (#74): eine Zusammenfassung aus dem
-    # Telefonat, kein Auftrag. Betreff genau der des Modells, nur Kopfzeile und
-    # Text, keine Marke und kein Antwort-Hinweis, kein "[Heim-Agent] "-Praefix.
-    # Ohne Marke ordnet antwort.py eine Antwort keiner Aufgabe zu und ignoriert
-    # sie; reply_token der Zeile bleibt leer.
+    # Telefonat. Betreff des Modells, nur Kopfzeile und Text, kein Antwort-Hinweis
+    # und kein "[Heim-Agent] "-Praefix. Die Marke haengt HINTEN am Betreff, damit
+    # eine Antwort darauf zur Folgeaufgabe wird (antwort.py), gesichert durch den
+    # Token wie bei Ergebnis-Mails. Der Modellbetreff wird so gekuerzt, dass der
+    # ganze Betreff samt Marke hoechstens MAIL_BETREFF_MAX Zeichen hat; die Marke
+    # wird nie abgeschnitten.
     if (task.get("payload_json") or {}).get("quelle") == "per_mail_schicken":
-        betreff = " ".join((task["description"] or "").split())[:MAIL_BETREFF_MAX]
+        token = antwort.token_erzeugen(conn, task["id"])
+        marke = f"[#{task['id']}-{token}]"
+        modell = " ".join((task["description"] or "").split())
+        modell = modell[: MAIL_BETREFF_MAX - len(marke) - 1].rstrip()
+        betreff = f"{modell} {marke}" if modell else marke
         text = f"{kopfzeile}{task['result']}"
         praefix = False
         auszeichnung = text

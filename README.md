@@ -107,9 +107,10 @@ bezieht. Hat die ursprüngliche Aufgabe kein Ergebnis, bleibt der Payload leer. 
 `vorgaenger_id`. Der Prompt dazu steht in `docs/coworkerprompt.txt`.
 
 Mails aus dem Telefonat (`per_mail_schicken` in ki-telefon, erkennbar an
-`payload_json.quelle`) sind keine Aufgabe: Der Betreff ist genau der des Modells, ohne
-`[Heim-Agent] ` und ohne Marke, der Text ist nur das Ergebnis. Eine Antwort darauf löst
-nichts aus (Issue ki-telefon#74).
+`payload_json.quelle`) sind keine Ergebnis-Mails: Der Betreff ist der des Modells, ohne
+`[Heim-Agent] `, der Text ist nur das Ergebnis, ohne Antwort-Hinweis. Hinten am Betreff
+hängt die Marke `[#<id>-<token>]` (der Betreff ist samt Marke höchstens 200 Zeichen lang).
+Eine Antwort darauf wird wie bei Ergebnis-Mails zur Folgeaufgabe (Issue ki-telefon#74).
 
 ## Zugang zu den MCP-Servern
 

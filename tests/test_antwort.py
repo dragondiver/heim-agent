@@ -182,6 +182,27 @@ def test_antwort_erzeugt_folgeaufgabe(db, imap_env, mails):
     assert neu["source"] == "mail"
 
 
+def test_antwort_auf_per_mail_schicken_erzeugt_folgeaufgabe(db, imap_env, mails):
+    """#74: Marke hinten am Modellbetreff, Ursprung quelle=per_mail_schicken."""
+    task_id, token = _erledigt(db, payload={"quelle": "per_mail_schicken"})
+    post = FakePostfach(
+        [
+            (
+                "1",
+                f"Re: Rezept: Labskaus [#{task_id}-{token}]",
+                "florian@example.de",
+                "Mach daraus eine Einkaufsliste",
+            )
+        ]
+    )
+
+    assert antwort.hole_antworten(db, postfach=post) == 1
+
+    neu = queue.list_tasks(db, status="queued")[-1]
+    assert neu["parent_task_id"] == task_id
+    assert "Einkaufsliste" in neu["description"]
+
+
 def test_folgeaufgabe_traegt_das_bisherige_ergebnis_im_payload(db, imap_env, mails):
     """#142: das Ergebnis steht im Payload, nicht in description."""
     task_id, token = _erledigt(db)
