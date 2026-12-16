@@ -7,6 +7,8 @@ Wants=network-online.target
 User=florian
 WorkingDirectory=/home/florian/heim-agent
 EnvironmentFile=/home/florian/heim-agent/.env
+# HA_URL/HA_TOKEN fuer die Haus-Werkzeuge (#83), wie beim Worker; '-' = Fehlen bricht den Dienst nicht
+EnvironmentFile=-/etc/pi-status.env
 ExecStart=/home/florian/heim-agent/.venv/bin/python -m heim_agent.mcp_server
 # Der Dienst selbst faellt nach 5 s (uvicorn timeout_graceful_shutdown, #55);
 # das hier ist nur die Notbremse statt der systemd-Vorgabe von 90 s.

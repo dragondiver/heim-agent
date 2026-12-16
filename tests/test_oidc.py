@@ -352,4 +352,4 @@ def test_werkzeuge_im_server_und_in_der_liste_gleich(config, verifier):
     oauth = srv.oauth_server_bauen(config, "mcp.example.test")
     namen = lambda s: sorted(t.name for t in asyncio.run(s.list_tools()))  # noqa: E731
     assert namen(oauth) == namen(srv.mcp) == sorted(f.__name__ for f in srv.WERKZEUGE)
-    assert len(namen(srv.mcp)) == 6
+    assert len(namen(srv.mcp)) == 8
