@@ -105,6 +105,11 @@ am Absatzende gekürzt; Issue #142, #145). So weiß der Worker, worauf sich die 
 bezieht. Hat die ursprüngliche Aufgabe kein Ergebnis, bleibt der Payload leer. Ist das Ergebnis gekürzt, steht am Ende ein Hinweis auf `get_task_result` mit der
 `vorgaenger_id`. Der Prompt dazu steht in `docs/coworkerprompt.txt`.
 
+Mails aus dem Telefonat (`per_mail_schicken` in ki-telefon, erkennbar an
+`payload_json.quelle`) sind keine Aufgabe: Der Betreff ist genau der des Modells, ohne
+`[Heim-Agent] ` und ohne Marke, der Text ist nur das Ergebnis. Eine Antwort darauf löst
+nichts aus (Issue ki-telefon#74).
+
 ## Zugang zu den MCP-Servern
 
 `home-mcp` und `sprachkurs-mcp` laufen nur mit OAuth über Zitadel. Der

@@ -554,3 +554,58 @@ def test_gelistete_adresse_geht_durch(db, monkeypatch):
     assert deliver.deliver_pending(db) == 1
     assert gesehen["an"] == "anna@example.com"
     assert "anderer Empfaenger" not in gesehen["body"]
+
+
+def test_per_mail_schicken_traegt_modellbetreff_und_keine_marke(db, monkeypatch):
+    """#74: Mail aus dem Telefonat ist keine Aufgabe, eine Antwort startet nichts."""
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
+        gesehen.update(betreff=subject, body=body, praefix=praefix, html=html)
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    monkeypatch.setenv("NOTIFY_REPLY_TO", "reply@example.com")
+    task_id = queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="Einkauf\nfuer Samstag",
+        deliver_via="email",
+        payload={"quelle": "per_mail_schicken"},
+    )
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Milch, Brot, Eier")
+
+    assert deliver.deliver_pending(db) == 1
+    assert gesehen["betreff"] == "Einkauf fuer Samstag"
+    assert gesehen["praefix"] is False
+    assert "[#" not in gesehen["betreff"]
+    assert antwort.betreff_zerlegen(gesehen["betreff"]) is None
+    assert gesehen["body"] == "Milch, Brot, Eier"
+    assert "Ergebnis:" not in gesehen["body"]
+    assert "Auftrag" not in gesehen["body"] + gesehen["html"]
+    assert "antworten" not in gesehen["body"]
+    assert queue.get_task(db, task_id)["reply_token"] is None
+
+
+def test_per_mail_schicken_betreff_wird_begrenzt(db, monkeypatch):
+    gesehen = {}
+
+    def fake(subject, body, an="", antwort_an="", praefix=True, html=""):
+        gesehen["betreff"] = subject
+        return True
+
+    monkeypatch.setattr(deliver.notify, "send", fake)
+    task_id = queue.add_task(
+        db,
+        source="telefon-ki",
+        agent_type="research",
+        description="x" * 300,
+        deliver_via="email",
+        payload={"quelle": "per_mail_schicken"},
+    )
+    queue.claim_task(db)
+    queue.complete_task(db, task_id, "Text")
+    deliver.deliver_pending(db)
+    assert len(gesehen["betreff"]) == deliver.MAIL_BETREFF_MAX
