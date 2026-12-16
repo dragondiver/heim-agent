@@ -86,6 +86,31 @@ def test_position_ausserhalb_wird_abgewiesen(ha, pos):
     assert ha.aufrufe == []
 
 
+@pytest.mark.parametrize("pos", [True, False, 50.5, "50"])
+def test_position_bool_und_nichtganzzahl_werden_abgewiesen(ha, pos):
+    assert "zwischen 0 und 100" in haus.haus_schalten(JAL, "position", pos)
+    assert ha.aufrufe == []
+
+
+@pytest.mark.parametrize(
+    "eid",
+    [
+        "COVER.WOHNZIMMER_JALOUSIE_LINKS",
+        "cover.wohnzimmer_jalousie_links ",
+        "cover.x/../y",
+        "cover.wohnzimmer jalousie links",
+        "cover.wohnzimmer_jalousie_links\nINFO fake",
+    ],
+)
+def test_manipulierte_entity_ids_rufen_ha_nicht_auf(ha, eid, caplog):
+    with caplog.at_level(logging.INFO, logger="home-mcp.haus"):
+        assert "nicht freigegeben" in haus.haus_schalten(eid, "close")
+        assert "nicht freigegeben" in haus.haus_zustand(eid)
+    assert ha.aufrufe == []
+    # Das Log bekommt keine zweite Zeile durch einen Zeilenumbruch in der ID.
+    assert all("\n" not in r.getMessage() for r in caplog.records)
+
+
 def test_steckdose_on_off_ruft_switch_dienst(ha):
     haus.haus_schalten(STECKDOSE, "on")
     haus.haus_schalten(STECKDOSE, "off")
@@ -160,8 +185,8 @@ def test_schalten_wird_geloggt(ha, caplog):
         haus.haus_schalten(JAL, "close")
         haus.haus_schalten("lock.haustuer", "open")
     text = caplog.text
-    assert f"entity={JAL} aktion=close" in text and "ausgeloest" in text
-    assert "entity=lock.haustuer" in text and "nicht freigegeben" in text
+    assert f"entity='{JAL}' aktion='close'" in text and "ausgeloest" in text
+    assert "entity='lock.haustuer'" in text and "nicht freigegeben" in text
     assert "geheim-token" not in text
 
 

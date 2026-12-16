@@ -146,8 +146,16 @@ def haus_schalten(entity_id: str, aktion: Aktion, position: int = -1) -> str:
     """
     wer = _wer()
     ergebnis = _schalten(entity_id, aktion, position)
-    log.info("haus_schalten wer=%s entity=%s aktion=%s position=%s -> %s",
-             wer, entity_id, aktion, position, ergebnis)  # fmt: skip
+    # %r: entity_id und aktion kommen von aussen; Zeilenumbrueche duerfen
+    # keine falschen Logzeilen erzeugen.
+    log.info(
+        "haus_schalten wer=%s entity=%r aktion=%r position=%r -> %s",
+        wer,
+        entity_id,
+        aktion,
+        position,
+        ergebnis,
+    )
     return ergebnis
 
 
@@ -163,7 +171,7 @@ def _schalten(entity_id: str, aktion: str, position: int) -> str:
     domain = entity_id.partition(".")[0]
     daten: dict = {"entity_id": entity_id}
     if aktion == "position":
-        if not 0 <= position <= 100:
+        if isinstance(position, bool) or not isinstance(position, int) or not 0 <= position <= 100:
             return "position muss zwischen 0 und 100 liegen — nichts geschaltet."
         daten["position"] = position
     if not konfiguriert():
@@ -178,6 +186,6 @@ def _schalten(entity_id: str, aktion: str, position: int) -> str:
 
 def _unbekannt(entity_id: str) -> str:
     return (
-        f"'{entity_id}' ist nicht freigegeben — nichts geschaltet. "
+        f"{entity_id!r} ist nicht freigegeben — nichts geschaltet. "
         f"Freigegeben: {', '.join(FREIGABE)}."
     )
