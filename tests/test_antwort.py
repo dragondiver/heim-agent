@@ -524,3 +524,28 @@ def test_gruss_mitten_im_satz_bleibt():
 def test_danke_gruss_florian_nur_danke_bleibt():
     roh = "Danke\nGru\u00df Florian"
     assert antwort.text_herausschaelen(roh) == "Danke"
+
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "Gru\u00df an Karin\nBitte X erledigen",
+        "Viele Gr\u00fc\u00dfe an Oma und Opa\n- Milch\n- Brot",
+        "Erst\nViele Gr\u00fc\u00dfe von Tom",
+        "Erst\nLG w\u00e4re toll",
+        "Erst\nLiebe Gr\u00fc\u00dfe an alle, bis morgen",
+        "Erst\nLiebe Gr\u00fc\u00dfe an alle\nBitte X",
+    ],
+)
+def test_gruss_im_inhalt_bleibt(roh):
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_gruss_in_erster_zeile_ist_anrede():
+    roh = "Viele Gr\u00fc\u00dfe\nBitte Milch kaufen"
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_gruss_mit_zwei_namenswoertern_schneidet():
+    roh = "Ja\nViele Gr\u00fc\u00dfe Max Muster\nBeispielweg 1"
+    assert antwort.text_herausschaelen(roh) == "Ja"
