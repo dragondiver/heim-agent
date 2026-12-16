@@ -108,13 +108,39 @@ def pruefe_token(conn: psycopg.Connection, task_id: int, token: str) -> dict[str
         ).fetchone()
 
 
+GRUSS = re.compile(
+    r"^\s*(viele gr\u00fc\u00dfe|freundliche gr\u00fc\u00dfe|mit freundlichen gr\u00fc\u00dfen"
+    r"|beste gr\u00fc\u00dfe|liebe gr\u00fc\u00dfe|lg|gru\u00df)\b[,.!]?(\s+\S.{0,40})?\s*$",
+    re.IGNORECASE,
+)
+# Nach einer Grusszeile gilt der Rest als Signatur, wenn er kurz bleibt.
+SIGNATUR_MAX_ZEILEN = 8
+SIGNATUR_MAX_BREITE = 80
+
+
+def _signatur_abschneiden(zeilen: list[str]) -> list[str]:
+    for i, zeile in enumerate(zeilen):
+        if zeile.rstrip() == "--":
+            return zeilen[:i]
+    for i, zeile in enumerate(zeilen):
+        if not GRUSS.match(zeile):
+            continue
+        rest = [z for z in zeilen[i + 1 :] if z.strip()]
+        if len(rest) <= SIGNATUR_MAX_ZEILEN and all(
+            len(z.strip()) <= SIGNATUR_MAX_BREITE for z in rest
+        ):
+            return zeilen[:i]
+    return zeilen
+
+
 def text_herausschaelen(roh: str) -> str:
-    """Die Antwort ohne das mitzitierte Original, gekappt auf MAX_TEXT."""
+    """Die Antwort ohne mitzitiertes Original und ohne Signatur, gekappt auf MAX_TEXT."""
     zeilen: list[str] = []
     for zeile in (roh or "").splitlines():
         if ZITAT.match(zeile):
             break
         zeilen.append(zeile)
+    zeilen = _signatur_abschneiden(zeilen)
     return "\n".join(zeilen).strip()[:MAX_TEXT]
 
 

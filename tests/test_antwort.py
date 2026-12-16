@@ -473,3 +473,54 @@ def test_erfolgreicher_abruf_setzt_die_geduld_zurueck(db, imap_env, mails):
     antwort.hole_antworten(db, KaputtesPostfach(), melde)
 
     assert meldungen == []  # neuer Aussetzer, neue Frist
+
+
+# --- Signatur abschneiden ---------------------------------------------------
+
+SIGNATUR = "Beispielweg 1\n70000 Musterstadt\nTel. 0711 000000\nmax@example.org"
+
+
+def test_trenner_schneidet_signatur_ab():
+    roh = f"Abfahrt 9 Uhr\n\n-- \nMax Muster\n{SIGNATUR}"
+    assert antwort.text_herausschaelen(roh) == "Abfahrt 9 Uhr"
+
+
+def test_trenner_ohne_leerzeichen():
+    assert antwort.text_herausschaelen("Ja\n--\nMax") == "Ja"
+
+
+@pytest.mark.parametrize(
+    "gruss",
+    [
+        "Viele Gr\u00fc\u00dfe",
+        "freundliche gr\u00fc\u00dfe,",
+        "Mit freundlichen Gr\u00fc\u00dfen",
+        "Beste Gr\u00fc\u00dfe",
+        "Liebe Gr\u00fc\u00dfe Max",
+        "LG",
+        "Gru\u00df, Max",
+    ],
+)
+def test_grusszeile_schneidet_signatur_ab(gruss):
+    roh = f"Abfahrt 9 Uhr\n\n{gruss}\nMax Muster\n{SIGNATUR}"
+    assert antwort.text_herausschaelen(roh) == "Abfahrt 9 Uhr"
+
+
+def test_gruss_mit_langem_rest_bleibt():
+    rest = "\n".join(f"Zeile {i}" for i in range(9))
+    roh = f"Erst\nViele Gr\u00fc\u00dfe\n{rest}"
+    assert "Viele Gr\u00fc\u00dfe" in antwort.text_herausschaelen(roh)
+
+
+def test_gruss_mit_langer_zeile_bleibt():
+    roh = "Erst\nViele Gr\u00fc\u00dfe\n" + "x" * 81
+    assert "Viele Gr\u00fc\u00dfe" in antwort.text_herausschaelen(roh)
+
+
+def test_gruss_mitten_im_satz_bleibt():
+    assert antwort.text_herausschaelen("Danke, Gru\u00df Florian") == "Danke, Gru\u00df Florian"
+
+
+def test_danke_gruss_florian_nur_danke_bleibt():
+    roh = "Danke\nGru\u00df Florian"
+    assert antwort.text_herausschaelen(roh) == "Danke"
