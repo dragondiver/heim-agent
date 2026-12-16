@@ -99,10 +99,10 @@ Issue #52). Florian bekommt dazu eine Meldung — `ANTWORT_MELDUNG_SPRACHKURS=0`
 schaltet nur die Meldung ab, die Folgeaufgabe entsteht trotzdem. Standard ist
 `1`, die Variable muss nicht gesetzt werden.
 
-Jede Folgeaufgabe auf eine Ergebnis-Mail trägt im Payload `vorgaenger_id` (die Aufgabe, auf
+Eine Folgeaufgabe auf eine Ergebnis-Mail trägt im Payload `vorgaenger_id` (die Aufgabe, auf
 die geantwortet wurde) und `bisheriges_ergebnis` (deren Ergebnis, höchstens 6000 Zeichen,
 am Absatzende gekürzt; Issue #142, #145). So weiß der Worker, worauf sich die Antwort
-bezieht. Ist das Ergebnis gekürzt, steht am Ende ein Hinweis auf `get_task_result` mit der
+bezieht. Hat die ursprüngliche Aufgabe kein Ergebnis, bleibt der Payload leer. Ist das Ergebnis gekürzt, steht am Ende ein Hinweis auf `get_task_result` mit der
 `vorgaenger_id`. Der Prompt dazu steht in `docs/coworkerprompt.txt`.
 
 ## Zugang zu den MCP-Servern
