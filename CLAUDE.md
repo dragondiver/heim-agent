@@ -1,6 +1,6 @@
 # heim-agent — Hinweise für Claude
 
-Überblick, Dienste, Aufbau und die `konsument`-Tabelle stehen im README.
+Überblick, Dienste, Aufbau und die `konsument`-Tabelle stehen im README (`README.de.md`; `README.md` ist die englische Fassung).
 Diese Datei hält nur, was man beim Arbeiten sonst falsch macht.
 
 ## Tests
@@ -20,7 +20,9 @@ git-ignored — nie lesen, ausgeben oder committen, nur sourcen.
 - Code-Kommentare auf Deutsch, ae/oe/ue statt Umlaute; Prosa in Doku und
   Commits mit echten Umlauten.
 - Neue Selektionsstellen auf `tasks` filtern **positiv** auf ihren
-  `konsument` (Tabelle im README). `deliver.py` bleibt absichtlich ungefiltert.
+  `konsument` (Tabelle in `README.de.md`). `deliver.py` bleibt absichtlich ungefiltert.
+- `README.md` ist Englisch, `README.de.md` ist Deutsch. Eine Änderung an einer Fassung
+  gehört im selben PR in die andere.
 - Offene Arbeit gehört in Issues, nicht in `docs/`. `docs/archiv/` ist
   Geschichte und wird nicht mehr gepflegt.
 
@@ -30,4 +32,4 @@ git-ignored — nie lesen, ausgeben oder committen, nur sourcen.
 `raspi-agent.local` und startet `home-mcp`, `heim-worker` und `sprachkurs-mcp`
 neu. Die `sprachkurs`-`.env` auf dem Pi hat einen **eigenen**
 `TASKS_DATABASE_URL` (Datenbankbenutzer `sprachkurs`) — nie aus der
-`heim-agent`-`.env` kopieren. Details im README, Abschnitt „Deploy“.
+`heim-agent`-`.env` kopieren. Details in `README.de.md`, Abschnitt „Deploy“.
