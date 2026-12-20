@@ -14,7 +14,7 @@ Issues and pull requests in English or German are welcome.
 
 ## What runs on its own
 
-This repo is one part of a private setup. Some parts run on their own and some need other systems. All of this comes from the code in this repo.
+This repo is one part of a private setup. Some parts run on their own, others need other systems.
 
 - The queue (`db/schema.sql`), `home-mcp`, the worker and the watchdog need only a Postgres database (`TASKS_DATABASE_URL`). The tests need a second, empty database (`TASKS_TEST_DATABASE_URL`).
 - `home-mcp` does not start without the four OIDC settings (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_SUBJECTS`, `MCP_PUBLIC_HOST`). `docs/zitadel.md` describes the setup with Zitadel.
