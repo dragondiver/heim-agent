@@ -16,7 +16,7 @@ Issues and pull requests in English or German are welcome.
 
 This repo is one part of a private setup. Some parts run on their own, others need other systems.
 
-- The queue (`db/schema.sql`), `home-mcp`, the worker and the watchdog need only a Postgres database (`TASKS_DATABASE_URL`). The tests need a second, empty database (`TASKS_TEST_DATABASE_URL`).
+- The queue (`db/schema.sql`), `home-mcp`, the worker and the watchdog need only a Postgres database (`TASKS_DATABASE_URL`). The tests need a second database with `db/schema.sql` loaded (`TASKS_TEST_DATABASE_URL`). See "Tests".
 - `home-mcp` does not start without the four OIDC settings (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_SUBJECTS`, `MCP_PUBLIC_HOST`). `docs/zitadel.md` describes the setup with Zitadel.
 - Mail goes through Resend (`RESEND_API_KEY`). The routines start through Claude routine URLs, and the fallback worker calls the Anthropic API (`ANTHROPIC_API_KEY`).
 - The sprachkurs parts come from a private repo, `sprachkurs`. Examples are `sprachkurs-mcp`, the `sprachkurs` follow-up task in `antwort.py` and the mirror step in `deploy/push.sh`. The queue works without them. `push.sh` stops if the `../sprachkurs` checkout is missing, unless you set `SPRACHKURS_ALT_OK=1`, and then it has nothing to mirror.
@@ -60,7 +60,27 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 The tests need `TASKS_TEST_DATABASE_URL` in the `.env`. It must be a separate
-test database, never the real queue.
+test database, never the real queue. The database must already contain the
+tables: the tests only empty them, they do not create them. Each test run
+deletes all rows in `tasks`, `monthly_spend` and `heartbeat`.
+
+`db/schema.sql` grants rights to the role `agent`. Create that role first.
+This recipe uses a throw-away Postgres in Docker on port 55432 (not 5432).
+If that port is in use, change it in both places:
+
+```bash
+docker run -d --name heim-test-db -p 55432:5432 \
+  -e POSTGRES_PASSWORD=test -e POSTGRES_DB=agent_tasks postgres:16
+until docker exec heim-test-db pg_isready -h 127.0.0.1 -U postgres -d agent_tasks; do sleep 1; done
+docker exec heim-test-db psql -U postgres -d agent_tasks -v ON_ERROR_STOP=1 -c "CREATE ROLE agent;"
+docker exec -i heim-test-db psql -U postgres -d agent_tasks -v ON_ERROR_STOP=1 < db/schema.sql
+export TASKS_TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/agent_tasks
+export PGTZ=UTC
+```
+
+Then run the commands above. `PGTZ=UTC` is what the CI uses, because some tests
+compare due dates as UTC strings. Remove the database with
+`docker rm -f heim-test-db`.
 
 ## Who receives mail
 

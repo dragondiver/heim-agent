@@ -48,8 +48,28 @@ uv run --extra dev python -m pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
-Die Tests brauchen `TASKS_TEST_DATABASE_URL` in der `.env` — eine eigene
-Test-Datenbank, nie die echte Queue.
+Die Tests brauchen `TASKS_TEST_DATABASE_URL` in der `.env`. Das muss eine
+eigene Test-Datenbank sein, nie die echte Queue. In der Datenbank müssen die
+Tabellen schon liegen: Die Tests leeren sie nur, sie legen sie nicht an. Jeder
+Testlauf löscht alle Zeilen in `tasks`, `monthly_spend` und `heartbeat`.
+
+`db/schema.sql` vergibt Rechte an die Rolle `agent`. Diese Rolle muss vorher
+existieren. Das Rezept nimmt ein Wegwerf-Postgres in Docker auf Port 55432
+(nicht 5432). Ist der Port belegt, ändere ihn an beiden Stellen:
+
+```bash
+docker run -d --name heim-test-db -p 55432:5432 \
+  -e POSTGRES_PASSWORD=test -e POSTGRES_DB=agent_tasks postgres:16
+until docker exec heim-test-db pg_isready -h 127.0.0.1 -U postgres -d agent_tasks; do sleep 1; done
+docker exec heim-test-db psql -U postgres -d agent_tasks -v ON_ERROR_STOP=1 -c "CREATE ROLE agent;"
+docker exec -i heim-test-db psql -U postgres -d agent_tasks -v ON_ERROR_STOP=1 < db/schema.sql
+export TASKS_TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/agent_tasks
+export PGTZ=UTC
+```
+
+Danach die Befehle oben ausführen. `PGTZ=UTC` setzt auch die CI, weil einzelne
+Tests Fälligkeiten als UTC-Strings vergleichen. Die Datenbank entfernt
+`docker rm -f heim-test-db`.
 
 ## Wer Mails bekommt
 
