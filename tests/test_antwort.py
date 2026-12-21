@@ -783,3 +783,18 @@ def test_ohne_message_id_alte_leere_mail_bleibt_nach_richtiger_still(db, imap_en
         antwort.hole_antworten(db, postfach=FakePostfach([leer, richtig]))
     assert _zeilen(caplog) == []
     assert len(mails) == 1
+
+
+def test_unbekannter_zeichensatz_im_betreff_wirft_nicht():
+    # =?foo-bar?q?...?= liess LookupError bis in den Worker laufen.
+    assert antwort._entziffern("=?foo-bar?q?hallo?=") == "hallo"
+
+
+def test_unbekannter_zeichensatz_im_text_wirft_nicht():
+    import email
+
+    roh = (
+        b"Subject: x\r\nContent-Type: text/plain; charset=x-unknown\r\n"
+        b"Content-Transfer-Encoding: 8bit\r\n\r\nAntwort\r\n"
+    )
+    assert antwort._nur_text(email.message_from_bytes(roh)).strip() == "Antwort"

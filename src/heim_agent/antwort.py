@@ -294,9 +294,20 @@ class Postfach:
 def _entziffern(wert: str) -> str:
     """RFC-2047-kodierte Kopfzeilen lesbar machen."""
     teile = email.header.decode_header(wert or "")
-    return "".join(
-        t.decode(k or "utf-8", "replace") if isinstance(t, bytes) else t for t, k in teile
-    )
+    return "".join(_dekodieren(t, k) if isinstance(t, bytes) else t for t, k in teile)
+
+
+def _dekodieren(roh: bytes, zeichensatz: str | None) -> str:
+    """Bytes lesen; ein unbekannter Zeichensatz faellt auf UTF-8 zurueck.
+
+    Ohne den Rueckfall wirft ``decode`` ein ``LookupError``, das bis in die
+    Hauptschleife des Workers laeuft und ihn bei jedem Start an derselben
+    fremden Mail beendet.
+    """
+    try:
+        return roh.decode(zeichensatz or "utf-8", "replace")
+    except LookupError:
+        return roh.decode("utf-8", "replace")
 
 
 def _nur_text(nachricht: email.message.Message) -> str:
@@ -308,7 +319,7 @@ def _nur_text(nachricht: email.message.Message) -> str:
         if teil.get_filename():  # Anhaenge werden nie geladen
             continue
         roh = teil.get_payload(decode=True) or b""
-        text = roh.decode(teil.get_content_charset() or "utf-8", "replace")
+        text = _dekodieren(roh, teil.get_content_charset())
         if teil.get_content_type() == "text/plain":
             return text
         if teil.get_content_type() == "text/html" and not html:
