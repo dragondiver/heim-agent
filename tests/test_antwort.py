@@ -1,4 +1,6 @@
+import psycopg
 import pytest
+from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 
 from heim_agent import antwort, queue
@@ -41,9 +43,11 @@ def _gemeldet_leeren():
     """Die Merkliste ist Modulzustand und darf nicht zwischen Tests lecken."""
     antwort._GEMELDET.clear()
     antwort._LEER_GEMELDET.clear()
+    antwort._KOPF_GEMELDET.clear()
     yield
     antwort._GEMELDET.clear()
     antwort._LEER_GEMELDET.clear()
+    antwort._KOPF_GEMELDET.clear()
 
 
 @pytest.fixture
@@ -156,6 +160,53 @@ def test_abgelaufener_token(db):
 )
 def test_zitat_wird_abgeschnitten(roh):
     assert antwort.text_herausschaelen(roh) == "Abfahrt Stuttgart, Anfang September"
+
+
+VORSATZ = "Abfahrt Stuttgart, Anfang September\n\n"
+
+
+@pytest.mark.parametrize(
+    "kopf",
+    [
+        # Outlook deutsch und englisch
+        "Von: Heim-Agent <a@x.de>\nGesendet: Montag, 14. August 2026 09:00\nAn: Florian\nBetreff: Ergebnis",
+        "From: Heim-Agent <a@x.de>\nSent: Monday, August 14, 2026 9:00 AM\nTo: Florian\nSubject: Ergebnis",
+        # Gmail-Weiterleitung: kein "Sent", aber "Subject"
+        "From: Heim-Agent <a@x.de>\nDate: Mon, 14 Aug 2026\nSubject: Ergebnis\nTo: Florian",
+        # Apple Mail
+        "Von: Heim-Agent <a@x.de>\n\nBetreff: Ergebnis\nDatum: 14. August 2026",
+        "from: Heim-Agent\nsubject: Ergebnis",
+    ],
+)
+def test_von_zeile_mit_mailkopf_schneidet_ab(kopf):
+    assert antwort.text_herausschaelen(VORSATZ + kopf + "\n\nalter Text") == VORSATZ.strip()
+
+
+def test_von_zeile_in_echter_antwort_bleibt():
+    roh = "Von: Stuttgart Hbf\nNach: Berlin\nDatum: 5. Januar\nAn: Karin"
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "Von: Stuttgart\nDatum: 5. Januar\nAn: Karin",
+        "From: Stuttgart\nDate: Jan 5\nTo: Berlin",
+    ],
+)
+def test_datum_und_an_reichen_nicht_als_zitatkopf(roh):
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_beweiszeile_nach_mehr_als_fuenf_zeilen_zaehlt_nicht():
+    roh = "Von: Stuttgart\n1\n2\n3\n4\n5\nBetreff: Berlin"
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_leere_zeilen_zaehlen_bei_der_reichweite_nicht():
+    roh = "Von: Stuttgart\n\n\n1\n\n2\n3\n4\nBetreff: Berlin"
+    # Fuenf nicht leere Zeilen nach "Von:", die fuenfte ist "Betreff:".
+    assert antwort.text_herausschaelen("Hallo\n" + roh) == "Hallo"
 
 
 def test_ueberlanger_text_wird_gekappt():
@@ -798,3 +849,139 @@ def test_unbekannter_zeichensatz_im_text_wirft_nicht():
         b"Content-Transfer-Encoding: 8bit\r\n\r\nAntwort\r\n"
     )
     assert antwort._nur_text(email.message_from_bytes(roh)).strip() == "Antwort"
+
+
+# --- eine kaputte Mail haelt die anderen nicht auf --------------------------
+
+
+class WerfendesPostfach(FakePostfach):
+    """text() wirft fuer die genannten Nummern."""
+
+    def __init__(self, mails, kaputt, fehler=None):
+        super().__init__(mails)
+        self.kaputt = kaputt
+        self.fehler = fehler or ValueError("GEHEIMER-INHALT")
+
+    def text(self, uid):
+        if uid in self.kaputt:
+            raise self.fehler
+        return super().text(uid)
+
+
+def _antwort_fehler(caplog):
+    return [r for r in caplog.records if r.levelname == "ERROR" and r.name == "antwort"]
+
+
+def _zwei_mails(db):
+    a = _erledigt(db)
+    b = _erledigt(db)
+    return (
+        a,
+        b,
+        [
+            ("1", f"Re: x [#{a[0]}-{a[1]}]", "a@x.de", "Erste", "<a@x>"),
+            ("2", f"Re: x [#{b[0]}-{b[1]}]", "a@x.de", "Zweite", "<b@x>"),
+        ],
+    )
+
+
+def test_kaputte_mail_wird_uebersprungen_die_naechste_laeuft(db, imap_env, mails, caplog):
+    _, _, m = _zwei_mails(db)
+    p = WerfendesPostfach(m, kaputt={"1"})
+    with caplog.at_level("INFO", logger="antwort"):
+        assert antwort.hole_antworten(db, postfach=p) == 1
+    fehler = _antwort_fehler(caplog)
+    assert len(fehler) == 1
+    assert "ValueError" in fehler[0].getMessage()
+    assert "GEHEIMER-INHALT" not in fehler[0].getMessage()
+    assert fehler[0].exc_info is None  # kein Traceback mit Ausnahmetext
+
+
+def test_kaputte_mail_steht_nur_einmal_im_log(db, imap_env, mails, caplog):
+    _, _, m = _zwei_mails(db)
+    p = WerfendesPostfach(m, kaputt={"1"})
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, postfach=p)
+        antwort.hole_antworten(db, postfach=p)
+        antwort.hole_antworten(db, postfach=p)
+    assert len(_antwort_fehler(caplog)) == 1
+
+
+def test_kaputte_mail_bringt_keinen_inhalt_ins_log(db, imap_env, mails, caplog):
+    a, _, m = _zwei_mails(db)
+    m[0] = (m[0][0], m[0][1], "geheim@absender.de", m[0][3], m[0][4])
+    with caplog.at_level("DEBUG", logger="antwort"):
+        antwort.hole_antworten(db, postfach=WerfendesPostfach(m, kaputt={"1"}))
+    log = "\n".join(r.getMessage() for r in caplog.records)
+    assert "geheim@absender.de" not in log
+    assert "Erste" not in log
+    assert "Re: x" not in log
+
+
+def test_abgebrochene_transaktion_haengt_nicht_an_der_verbindung(db, imap_env, mails, monkeypatch):
+    _, _, m = _zwei_mails(db)
+    echt = antwort.folgeaufgabe
+
+    def halb(conn, original, text):
+        if text == "Erste":
+            conn.execute("UPDATE tasks SET result = 'halb' WHERE id = %s", (original["id"],))
+            raise RuntimeError("nach dem Schreiben")
+        return echt(conn, original, text)
+
+    monkeypatch.setattr(antwort, "folgeaufgabe", halb)
+    assert antwort.hole_antworten(db, postfach=FakePostfach(m)) == 1
+    assert db.info.transaction_status == TransactionStatus.IDLE
+    # Die halbe Schreibung ist zurueckgenommen.
+    assert db.execute("SELECT count(*) FROM tasks WHERE result = 'halb'").fetchone()[0] == 0
+
+
+def test_fehler_nach_dem_anlegen_legt_keine_zweite_folgeaufgabe_an(
+    db, imap_env, mails, monkeypatch
+):
+    task_id, token = _sprachkurs_erledigt(db)
+    p = FakePostfach([("1", f"Re: x [#{task_id}-{token}]", "a@x.de", "Antwort", "<a@x>")])
+
+    def kaputt(*a, **k):
+        raise RuntimeError("Mail raus ging nicht")
+
+    monkeypatch.setattr(antwort.notify, "send", kaputt)
+    antwort.hole_antworten(db, postfach=p)
+    antwort.hole_antworten(db, postfach=p)
+    n = db.execute("SELECT count(*) FROM tasks WHERE parent_task_id = %s", (task_id,)).fetchone()[0]
+    assert n == 1
+
+
+@pytest.mark.parametrize(
+    "fehler",
+    [psycopg.OperationalError("db weg"), OSError("netz weg")],
+)
+def test_verbindungsfehler_gehen_weiter_nach_oben(db, imap_env, fehler):
+    task_id, token = _erledigt(db)
+    p = WerfendesPostfach(
+        [("1", f"Re: x [#{task_id}-{token}]", "a@x.de", "Hallo", "<a@x>")],
+        kaputt={"1"},
+        fehler=fehler,
+    )
+    if isinstance(fehler, psycopg.Error):
+        with pytest.raises(psycopg.Error):
+            antwort._durchlauf(db, p, lambda *a: True)
+    else:
+        # hole_antworten kennt OSError schon: meldet es als Ausfall, wirft nicht.
+        assert antwort.hole_antworten(db, postfach=p, notifier=lambda *a: True) == 0
+
+
+def test_kandidaten_kaputte_kopfzeile_haelt_die_uebrigen_nicht_auf(caplog):
+    class Kaputt(FakeImap):
+        def fetch(self, nr, teile):
+            if nr == b"1":
+                raise ValueError("GEHEIMER-KOPF")
+            return super().fetch(nr, teile)
+
+    p = antwort.Postfach.__new__(antwort.Postfach)
+    p._m = Kaputt({"1": b"", "2": b"Subject: Re: x\r\nFrom: a@x.de\r\n\r\n"})
+    with caplog.at_level("INFO", logger="antwort"):
+        assert p.kandidaten() == [("2", "Re: x", "a@x.de", "")]
+        p.kandidaten()
+    fehler = _antwort_fehler(caplog)
+    assert len(fehler) == 1
+    assert "GEHEIMER-KOPF" not in fehler[0].getMessage()

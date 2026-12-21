@@ -25,6 +25,8 @@ import logging
 import os
 import re
 import secrets
+import sys
+import traceback
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -51,12 +53,18 @@ ZITAT = re.compile(
     r"^\s*(>"
     r"|Am .{0,80}\bschrieb\b"
     r"|On .{0,80}\bwrote\b"
-    r"|Von:\s"
-    r"|From:\s"
     r"|-{2,}\s*Urspr(ü|ue)ngliche Nachricht"
     r"|-{2,}\s*Original Message)",
     re.IGNORECASE,
 )
+
+# "Von:"/"From:" allein ist kein Zitatkopf: "Von: Stuttgart Hbf / Nach: Berlin"
+# steht auch in einer echten Antwort. Ein Zitatkopf hat in den naechsten
+# Zeilen "Gesendet:"/"Sent:" oder "Betreff:"/"Subject:". "Datum:", "Date:",
+# "An:" und "To:" reichen nicht, die kommen auch in normalem Inhalt vor.
+KOPF_ANFANG = re.compile(r"^\s*(Von|From):\s", re.IGNORECASE)
+KOPF_BEWEIS = re.compile(r"^\s*(Gesendet|Sent|Betreff|Subject):", re.IGNORECASE)
+KOPF_REICHWEITE = 5
 
 FEHLER_MARKE = "imap_error"
 FEHLER_STILLE_MINUTEN = 60
@@ -65,6 +73,25 @@ FEHLER_STILLE_MINUTEN = 60
 # Ausfall, der naechste Abruf holt die Antwort ohnehin.
 FEHLER_SEIT_MARKE = "imap_error_since"
 FEHLER_GEDULD_MINUTEN = 15
+
+
+# Diese Fehler betreffen die Verbindung, nicht die einzelne Mail. Sie gehen
+# nach oben, wie vor der Absicherung je Mail.
+_DURCHREICHEN = (psycopg.Error, imaplib.IMAP4.error, OSError)
+
+
+def _stelle() -> str:
+    """Typ und Stelle der gerade behandelten Ausnahme, ohne Ausnahmetext.
+
+    Der Text einer Ausnahme (etwa bei Dekodierfehlern) kann Teile der Mail
+    enthalten. Deshalb kein log.exception: das schreibt Text und Traceback.
+    """
+    art, _, tb = sys.exc_info()
+    rahmen = traceback.extract_tb(tb)[-1] if tb else None
+    ort = (
+        f"{rahmen.filename.rsplit('/', 1)[-1]}:{rahmen.lineno} in {rahmen.name}" if rahmen else "?"
+    )
+    return f"{art.__name__ if art else '?'} bei {ort}"
 
 
 def konfiguriert() -> bool:
@@ -139,11 +166,20 @@ def _signatur_abschneiden(zeilen: list[str]) -> list[str]:
     return zeilen
 
 
+def _ist_zitatkopf(folgezeilen: list[str]) -> bool:
+    """Steht in den naechsten nicht leeren Zeilen ein Beweis fuer einen Mailkopf?"""
+    naechste = [z for z in folgezeilen if z.strip()][:KOPF_REICHWEITE]
+    return any(KOPF_BEWEIS.match(z) for z in naechste)
+
+
 def text_herausschaelen(roh: str) -> str:
     """Die Antwort ohne mitzitiertes Original und ohne Signatur, gekappt auf MAX_TEXT."""
+    alle = (roh or "").splitlines()
     zeilen: list[str] = []
-    for zeile in (roh or "").splitlines():
+    for i, zeile in enumerate(alle):
         if ZITAT.match(zeile):
+            break
+        if KOPF_ANFANG.match(zeile) and _ist_zitatkopf(alle[i + 1 :]):
             break
         zeilen.append(zeile)
     zeilen = _signatur_abschneiden(zeilen)
@@ -266,19 +302,35 @@ class Postfach:
         if ok != "OK" or not daten or not daten[0]:
             return []
         raus = []
+        kaputt: set[str] = set()
         for uid in daten[0].split():
-            ok, teil = self._m.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID)])")
-            if ok != "OK" or not teil or not isinstance(teil[0], tuple):
-                continue
-            kopf = email.message_from_bytes(teil[0][1])
-            raus.append(
-                (
-                    uid.decode(),
+            nr = uid.decode()
+            try:
+                ok, teil = self._m.fetch(
+                    uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID)])"
+                )
+                if ok != "OK" or not teil or not isinstance(teil[0], tuple):
+                    continue
+                kopf = email.message_from_bytes(teil[0][1])
+                eintrag = (
+                    nr,
                     _entziffern(kopf.get("Subject", "")),
                     _entziffern(kopf.get("From", "")),
                     str(kopf.get("Message-ID") or "").strip(),
                 )
-            )
+            except _DURCHREICHEN:
+                raise
+            except Exception:  # noqa: BLE001 — eine Mail darf den Abruf nicht beenden
+                # Kein Inhalt der Mail ins Log, nur die laufende Nummer.
+                kaputt.add(nr)
+                if nr not in _KOPF_GEMELDET:
+                    log.error(
+                        "Kopfzeilen der Mail %s nicht lesbar — uebersprungen (%s)", nr, _stelle()
+                    )
+                    _KOPF_GEMELDET.add(nr)
+                continue
+            raus.append(eintrag)
+        _KOPF_GEMELDET.intersection_update(kaputt)
         return raus
 
     def text(self, uid: str) -> str:
@@ -397,6 +449,10 @@ _GEMELDET: set[str] = set()
 # unterdrueckt nur die wiederholte Benachrichtigung.
 _LEER_GEMELDET: set[str] = set()
 
+# Laufende Nummern, deren Kopfzeilen nicht lesbar waren. Eigene Menge, weil
+# _durchlauf _GEMELDET auf die Kennungen der lesbaren Kandidaten kuerzt.
+_KOPF_GEMELDET: set[str] = set()
+
 
 def _kennung(betreff: str, absender: str, message_id: str) -> str:
     """Schluessel fuer _GEMELDET: die Message-ID, sonst Betreff plus Absender."""
@@ -413,69 +469,93 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
     angelegt = 0
     for uid, betreff, absender, message_id in kandidaten:
         kennung = _kennung(betreff, absender, message_id)
-        zerlegt = betreff_zerlegen(betreff)
-        if zerlegt is None:
-            continue  # fremde Post: nicht lesen, nicht anfassen
-        task_id, token = zerlegt
-        original = pruefe_token(conn, task_id, token)
-        if original is None:
+        try:
+            angelegt += _mail(conn, postfach, melde, uid, betreff, absender, kennung, message_id)
+        except _DURCHREICHEN:
+            raise
+        except Exception:  # noqa: BLE001 — eine Mail darf die uebrigen nicht aufhalten
+            # Eine abgebrochene Transaktion darf nicht an der Verbindung haengen
+            # bleiben, sonst scheitert schon die naechste Mail daran.
+            conn.rollback()
+            # Kein Betreff, kein Absender, kein Text, kein Ausnahmetext ins Log.
             if kennung not in _GEMELDET:
-                log.info("Marke ohne gueltigen Token bei #%s — ignoriert", task_id)
+                log.error("Mail %s nicht verarbeitbar — uebersprungen (%s)", uid, _stelle())
                 _GEMELDET.add(kennung)
-            continue
-
-        # Keine Sperre, nur eine Beobachtung: Absender lassen sich faelschen.
-        erwartet = notify.empfaenger(original["deliver_to"] or "")
-        if erwartet and erwartet.lower() not in absender.lower():
-            log.warning(
-                "Antwort auf #%s kommt von '%s', erwartet war '%s'", task_id, absender, erwartet
-            )
-
-        if message_id and kennung in _LEER_GEMELDET:
-            continue  # leere Antwort, schon gemeldet: nicht noch einmal holen
-
-        text = text_herausschaelen(postfach.text(uid))
-        postfach.als_gelesen(uid)
-        if not text:
-            # 'Danke' ist ein Missverstaendnis, kein Auftrag — aber es still
-            # zu verschlucken waere schlimmer als die eine Mail. Die Marke
-            # bleibt gueltig, eine zweite, richtige Antwort kommt noch an.
-            # Vermerkt wird nur, wenn die Mail wirklich raus ist.
-            if kennung not in _LEER_GEMELDET and melde(
-                f"Antwort auf Aufgabe #{task_id} war leer",
-                "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "
-                "ist keine Folgeaufgabe entstanden.",
-            ):
-                _LEER_GEMELDET.add(kennung)
-                # Wird die Marke spaeter verbraucht, bleibt die Mail auch im Log still.
-                _GEMELDET.add(kennung)
-            continue
-
-        # Eine Antwort von Karin auf Camilles Brief wird seit #52 zu einer
-        # Folgeaufgabe fuer den sprachkurs-Worker (§4.9 galt bis dahin: der
-        # Reply-Flow war fuer sie geschlossen). Nie zu einer Recherche —
-        # Karins Text darf keinen heim-agent-Auftrag ausloesen. Florian
-        # erfaehrt weiterhin davon, abschaltbar ueber ANTWORT_MELDUNG_SPRACHKURS.
-        #
-        # Entscheidend ist die konsument-Spalte, nicht agent_type — die
-        # Trennung der beiden Queues (heim-agent/sprachkurs) laeuft ueberall
-        # sonst darueber, siehe CLAUDE.md. agent_type ist nur ein Textfeld
-        # ohne Garantie und koennte im sprachkurs-Repo jederzeit driften.
-        if original["konsument"] != "heim-agent":
-            neu = sprachkurs_folgeaufgabe(conn, original, text)
-            angelegt += 1
-            _GEMELDET.add(kennung)  # verarbeitet: im naechsten Durchlauf keine Zeile
-            if os.environ.get("ANTWORT_MELDUNG_SPRACHKURS", "1") != "0":
-                melde(
-                    f"Antwort von Karin auf Camilles Brief (#{task_id})",
-                    f"Karin hat auf die Sprachkurs-Auswertung #{task_id} geantwortet, "
-                    f"Folgeaufgabe #{neu} ist angelegt:\n\n{text}",
-                )
-            log.info("Antwort auf Sprachkurs-Aufgabe #%s -> Folgeaufgabe #%s", task_id, neu)
-            continue
-
-        neu = folgeaufgabe(conn, original, text)
-        angelegt += 1
-        _GEMELDET.add(kennung)  # verarbeitet: im naechsten Durchlauf keine Zeile
-        log.info("Antwort auf #%s -> Folgeaufgabe #%s", task_id, neu)
     return angelegt
+
+
+def _mail(
+    conn: psycopg.Connection,
+    postfach: Any,
+    melde,
+    uid: str,
+    betreff: str,
+    absender: str,
+    kennung: str,
+    message_id: str,
+) -> int:
+    """Eine Mail. Rueckgabe: 1, wenn eine Folgeaufgabe entstanden ist, sonst 0."""
+    zerlegt = betreff_zerlegen(betreff)
+    if zerlegt is None:
+        return 0  # fremde Post: nicht lesen, nicht anfassen
+    task_id, token = zerlegt
+    original = pruefe_token(conn, task_id, token)
+    if original is None:
+        if kennung not in _GEMELDET:
+            log.info("Marke ohne gueltigen Token bei #%s — ignoriert", task_id)
+            _GEMELDET.add(kennung)
+        return 0
+
+    # Keine Sperre, nur eine Beobachtung: Absender lassen sich faelschen.
+    erwartet = notify.empfaenger(original["deliver_to"] or "")
+    if erwartet and erwartet.lower() not in absender.lower():
+        log.warning(
+            "Antwort auf #%s kommt von '%s', erwartet war '%s'", task_id, absender, erwartet
+        )
+
+    if message_id and kennung in _LEER_GEMELDET:
+        return 0  # leere Antwort, schon gemeldet: nicht noch einmal holen
+
+    text = text_herausschaelen(postfach.text(uid))
+    postfach.als_gelesen(uid)
+    if not text:
+        # 'Danke' ist ein Missverstaendnis, kein Auftrag — aber es still
+        # zu verschlucken waere schlimmer als die eine Mail. Die Marke
+        # bleibt gueltig, eine zweite, richtige Antwort kommt noch an.
+        # Vermerkt wird nur, wenn die Mail wirklich raus ist.
+        if kennung not in _LEER_GEMELDET and melde(
+            f"Antwort auf Aufgabe #{task_id} war leer",
+            "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "
+            "ist keine Folgeaufgabe entstanden.",
+        ):
+            _LEER_GEMELDET.add(kennung)
+            # Wird die Marke spaeter verbraucht, bleibt die Mail auch im Log still.
+            _GEMELDET.add(kennung)
+        return 0
+
+    # Eine Antwort von Karin auf Camilles Brief wird seit #52 zu einer
+    # Folgeaufgabe fuer den sprachkurs-Worker (§4.9 galt bis dahin: der
+    # Reply-Flow war fuer sie geschlossen). Nie zu einer Recherche —
+    # Karins Text darf keinen heim-agent-Auftrag ausloesen. Florian
+    # erfaehrt weiterhin davon, abschaltbar ueber ANTWORT_MELDUNG_SPRACHKURS.
+    #
+    # Entscheidend ist die konsument-Spalte, nicht agent_type — die
+    # Trennung der beiden Queues (heim-agent/sprachkurs) laeuft ueberall
+    # sonst darueber, siehe CLAUDE.md. agent_type ist nur ein Textfeld
+    # ohne Garantie und koennte im sprachkurs-Repo jederzeit driften.
+    if original["konsument"] != "heim-agent":
+        neu = sprachkurs_folgeaufgabe(conn, original, text)
+        if os.environ.get("ANTWORT_MELDUNG_SPRACHKURS", "1") != "0":
+            melde(
+                f"Antwort von Karin auf Camilles Brief (#{task_id})",
+                f"Karin hat auf die Sprachkurs-Auswertung #{task_id} geantwortet, "
+                f"Folgeaufgabe #{neu} ist angelegt:\n\n{text}",
+            )
+        log.info("Antwort auf Sprachkurs-Aufgabe #%s -> Folgeaufgabe #%s", task_id, neu)
+        _GEMELDET.add(kennung)  # verarbeitet: im naechsten Durchlauf keine Zeile
+        return 1
+
+    neu = folgeaufgabe(conn, original, text)
+    log.info("Antwort auf #%s -> Folgeaufgabe #%s", task_id, neu)
+    _GEMELDET.add(kennung)  # verarbeitet: im naechsten Durchlauf keine Zeile
+    return 1
