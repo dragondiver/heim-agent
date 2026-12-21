@@ -40,8 +40,10 @@ class FakePostfach:
 def _gemeldet_leeren():
     """Die Merkliste ist Modulzustand und darf nicht zwischen Tests lecken."""
     antwort._GEMELDET.clear()
+    antwort._LEER_GEMELDET.clear()
     yield
     antwort._GEMELDET.clear()
+    antwort._LEER_GEMELDET.clear()
 
 
 @pytest.fixture
@@ -740,3 +742,44 @@ def test_zweite_andere_leere_mail_bekommt_eigene_meldung(db, imap_env, mails):
     antwort.hole_antworten(db, postfach=p)
     antwort.hole_antworten(db, postfach=p)
     assert len(mails) == 2
+
+
+def _richtig(task_id, token, uid="2", mid=""):
+    return (uid, f"Re: x [#{task_id}-{token}]", "a@x.de", "Abfahrt Stuttgart", mid)
+
+
+def test_ohne_message_id_leer_dann_richtig_getrennte_durchlaeufe(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    antwort.hole_antworten(db, postfach=FakePostfach([_leer(task_id, token, mid="")]))
+    p = FakePostfach([_leer(task_id, token, mid=""), _richtig(task_id, token)])
+    assert antwort.hole_antworten(db, postfach=p) == 1
+    assert len(queue.list_tasks(db, status="queued")) == 1
+    assert len(mails) == 1
+
+
+@pytest.mark.parametrize("leer_zuerst", [True, False])
+def test_ohne_message_id_leer_und_richtig_im_selben_durchlauf(db, imap_env, mails, leer_zuerst):
+    task_id, token = _erledigt(db)
+    leer, richtig = _leer(task_id, token, mid=""), _richtig(task_id, token)
+    p = FakePostfach([leer, richtig] if leer_zuerst else [richtig, leer])
+    assert antwort.hole_antworten(db, postfach=p) == 1
+    assert len(queue.list_tasks(db, status="queued")) == 1
+
+
+def test_ohne_message_id_leere_mail_ueber_zwei_durchlaeufe_eine_meldung(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    p = FakePostfach([_leer(task_id, token, mid="")])
+    antwort.hole_antworten(db, postfach=p)
+    antwort.hole_antworten(db, postfach=p)
+    assert len(mails) == 1
+
+
+def test_ohne_message_id_alte_leere_mail_bleibt_nach_richtiger_still(db, imap_env, mails, caplog):
+    task_id, token = _erledigt(db)
+    leer, richtig = _leer(task_id, token, mid=""), _richtig(task_id, token)
+    antwort.hole_antworten(db, postfach=FakePostfach([leer]))
+    antwort.hole_antworten(db, postfach=FakePostfach([leer, richtig]))
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, postfach=FakePostfach([leer, richtig]))
+    assert _zeilen(caplog) == []
+    assert len(mails) == 1

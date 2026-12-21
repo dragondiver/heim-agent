@@ -370,12 +370,21 @@ def hole_antworten(conn: psycopg.Connection, postfach: Any = None, notifier=None
     return angelegt
 
 
-# Mails, zu denen schon eine Zeile im Log steht ("Marke ohne gueltigen Token"),
-# die schon verarbeitet sind oder deren leere Antwort schon gemeldet ist. Nur im Prozessspeicher: Nach einem Neustart
-# darf jede Mail einmal noch einmal gemeldet werden. Wegen der Suche nach Datum
-# (SUCHTAGE) bleibt eine Mail bis zu 14 Tage Kandidat, ohne diese Merkliste
-# stuende die Zeile bei jedem Minutenabruf im Log.
+# Mails, zu denen schon eine Zeile im Log steht ("Marke ohne gueltigen Token")
+# oder die schon verarbeitet bzw. als leer gemeldet sind. Steuert nur, ob eine
+# Log-Zeile geschrieben wird, nie, ob eine Mail verarbeitet wird. Nur im
+# Prozessspeicher: Nach einem Neustart darf jede Mail einmal noch einmal
+# gemeldet werden. Wegen der Suche nach Datum (SUCHTAGE) bleibt eine Mail bis
+# zu 14 Tage Kandidat, ohne diese Merkliste stuende die Zeile bei jedem
+# Minutenabruf im Log.
 _GEMELDET: set[str] = set()
+
+# Leere Antworten, deren Benachrichtigung raus ist. Getrennt von _GEMELDET, weil
+# sie auch steuert, ob der Text nochmal geholt wird. Ohne Message-ID ist die
+# Kennung nicht eindeutig (Betreff plus Absender gilt auch fuer eine spaetere,
+# richtige Antwort): dann wird der Text jedes Mal geholt, und die Menge
+# unterdrueckt nur die wiederholte Benachrichtigung.
+_LEER_GEMELDET: set[str] = set()
 
 
 def _kennung(betreff: str, absender: str, message_id: str) -> str:
@@ -387,7 +396,9 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
     kandidaten = postfach.kandidaten()
     # Nur Kennungen behalten, die jetzt noch Kandidat sind: Faellt eine Mail
     # aus dem Zeitfenster, faellt sie auch aus dem Speicher.
-    _GEMELDET.intersection_update(_kennung(b, a, m) for _, b, a, m in kandidaten)
+    aktuell = {_kennung(b, a, m) for _, b, a, m in kandidaten}
+    _GEMELDET.intersection_update(aktuell)
+    _LEER_GEMELDET.intersection_update(aktuell)
     angelegt = 0
     for uid, betreff, absender, message_id in kandidaten:
         kennung = _kennung(betreff, absender, message_id)
@@ -409,7 +420,7 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
                 "Antwort auf #%s kommt von '%s', erwartet war '%s'", task_id, absender, erwartet
             )
 
-        if kennung in _GEMELDET:
+        if message_id and kennung in _LEER_GEMELDET:
             continue  # leere Antwort, schon gemeldet: nicht noch einmal holen
 
         text = text_herausschaelen(postfach.text(uid))
@@ -419,11 +430,13 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
             # zu verschlucken waere schlimmer als die eine Mail. Die Marke
             # bleibt gueltig, eine zweite, richtige Antwort kommt noch an.
             # Vermerkt wird nur, wenn die Mail wirklich raus ist.
-            if melde(
+            if kennung not in _LEER_GEMELDET and melde(
                 f"Antwort auf Aufgabe #{task_id} war leer",
                 "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "
                 "ist keine Folgeaufgabe entstanden.",
             ):
+                _LEER_GEMELDET.add(kennung)
+                # Wird die Marke spaeter verbraucht, bleibt die Mail auch im Log still.
                 _GEMELDET.add(kennung)
             continue
 
