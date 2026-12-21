@@ -276,7 +276,7 @@ class Postfach:
                     uid.decode(),
                     _entziffern(kopf.get("Subject", "")),
                     _entziffern(kopf.get("From", "")),
-                    (kopf.get("Message-ID") or "").strip(),
+                    str(kopf.get("Message-ID") or "").strip(),
                 )
             )
         return raus

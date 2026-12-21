@@ -638,3 +638,44 @@ def test_ohne_message_id_gilt_betreff_und_absender(db, imap_env, mails, caplog):
         antwort.hole_antworten(db, postfach=p)
         antwort.hole_antworten(db, postfach=p)
     assert len(_zeilen(caplog)) == 2  # zwei Absender, je einmal
+
+
+# --- Postfach.kandidaten() gegen ein gefaelschtes imaplib-Objekt -------------
+
+
+class FakeImap:
+    def __init__(self, koepfe):
+        self.koepfe = koepfe  # {nr: bytes}
+
+    def search(self, *_):
+        return "OK", [" ".join(self.koepfe).encode()]
+
+    def fetch(self, nr, _teile):
+        return "OK", [(b"x", self.koepfe[nr.decode()])]
+
+
+def _kandidaten(*roh_koepfe):
+    p = antwort.Postfach.__new__(antwort.Postfach)
+    p._m = FakeImap({str(i + 1): k for i, k in enumerate(roh_koepfe)})
+    return p.kandidaten()
+
+
+def test_kandidaten_normale_message_id():
+    k = _kandidaten(b"Subject: Re: x\r\nFrom: a@x.de\r\nMessage-ID: <abc@x.de>\r\n\r\n")
+    assert k == [("1", "Re: x", "a@x.de", "<abc@x.de>")]
+
+
+def test_kandidaten_gefaltete_message_id():
+    k = _kandidaten(b"Subject: Re: x\r\nFrom: a@x.de\r\nMessage-ID:\r\n <abc@x.de>\r\n\r\n")
+    assert k[0][3] == "<abc@x.de>"
+
+
+def test_kandidaten_ohne_message_id_ist_leer():
+    k = _kandidaten(b"Subject: Re: x\r\nFrom: a@x.de\r\n\r\n")
+    assert k[0][3] == ""
+
+
+def test_kandidaten_message_id_mit_rohen_8bit_bytes_stuerzt_nicht_ab():
+    k = _kandidaten(b"Subject: Re: x\r\nFrom: a@x.de\r\nMessage-ID: <\xe4\xf6@x.de>\r\n\r\n")
+    assert len(k) == 1
+    assert isinstance(k[0][3], str)
