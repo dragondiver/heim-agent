@@ -20,19 +20,28 @@ class FakePostfach:
     """
 
     def __init__(self, mails):
-        self.mails = mails  # [(uid, betreff, absender, text)]
+        self.mails = mails  # [(uid, betreff, absender, text[, message_id])]
         self.gelesen: list[str] = []
         self.markiert: list[str] = []
 
     def kandidaten(self):
-        return [(uid, betreff, absender) for uid, betreff, absender, _ in self.mails]
+        # Optional ein fuenftes Element: die Message-ID. Ohne -> leer.
+        return [(m[0], m[1], m[2], m[4] if len(m) > 4 else "") for m in self.mails]
 
     def text(self, uid):
         self.gelesen.append(uid)
-        return next(t for u, _, _, t in self.mails if u == uid)
+        return next(m[3] for m in self.mails if m[0] == uid)
 
     def als_gelesen(self, uid):
         self.markiert.append(uid)
+
+
+@pytest.fixture(autouse=True)
+def _gemeldet_leeren():
+    """Die Merkliste ist Modulzustand und darf nicht zwischen Tests lecken."""
+    antwort._GEMELDET.clear()
+    yield
+    antwort._GEMELDET.clear()
 
 
 @pytest.fixture
@@ -549,3 +558,83 @@ def test_gruss_in_erster_zeile_ist_anrede():
 def test_gruss_mit_zwei_namenswoertern_schneidet():
     roh = "Ja\nViele Gr\u00fc\u00dfe Max Muster\nBeispielweg 1"
     assert antwort.text_herausschaelen(roh) == "Ja"
+
+
+# --- eine Zeile je Mail im Log (#157) ---------------------------------------
+
+ZEILE = "Marke ohne gueltigen Token"
+
+
+def _zeilen(caplog):
+    return [r for r in caplog.records if ZEILE in r.getMessage()]
+
+
+def _verbraucht(db):
+    task_id, token = _erledigt(db)
+    db.execute("UPDATE tasks SET reply_token_used_at = now() WHERE id = %s", (task_id,))
+    db.commit()
+    return task_id, token
+
+
+def test_verbrauchte_marke_wird_nur_einmal_gemeldet(db, imap_env, mails, caplog):
+    task_id, token = _verbraucht(db)
+    p = FakePostfach([("1", f"Re: x [#{task_id}-{token}]", "a@x.de", "Hallo", "<a@x>")])
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, postfach=p)
+        antwort.hole_antworten(db, postfach=p)
+    assert len(_zeilen(caplog)) == 1
+    assert p.gelesen == []  # fremd bleibt ungelesen
+
+
+def test_zwei_mails_mit_derselben_marke_melden_je_einmal(db, imap_env, mails, caplog):
+    task_id, token = _verbraucht(db)
+    betreff = f"Re: x [#{task_id}-{token}]"
+    p = FakePostfach(
+        [("1", betreff, "a@x.de", "A", "<a@x>"), ("2", betreff, "a@x.de", "B", "<b@x>")]
+    )
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, postfach=p)
+        antwort.hole_antworten(db, postfach=p)
+    assert len(_zeilen(caplog)) == 2
+
+
+def test_sequenznummer_verschiebt_sich_gleiche_mail_bleibt_still(db, imap_env, mails, caplog):
+    task_id, token = _verbraucht(db)
+    betreff = f"Re: x [#{task_id}-{token}]"
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, FakePostfach([("5", betreff, "a@x.de", "A", "<a@x>")]))
+        antwort.hole_antworten(db, FakePostfach([("4", betreff, "a@x.de", "A", "<a@x>")]))
+    assert len(_zeilen(caplog)) == 1
+
+
+def test_gueltige_antwort_wird_weiter_verarbeitet_und_danach_still(db, imap_env, mails, caplog):
+    task_id, token = _erledigt(db)
+    p = FakePostfach([("1", f"Re: x [#{task_id}-{token}]", "a@x.de", "Ergaenzung", "<a@x>")])
+    with caplog.at_level("INFO", logger="antwort"):
+        assert antwort.hole_antworten(db, postfach=p) == 1
+        assert antwort.hole_antworten(db, postfach=p) == 0
+    assert _zeilen(caplog) == []
+
+
+def test_speicher_schrumpft_wenn_mail_aus_dem_fenster_faellt(db, imap_env, mails, caplog):
+    task_id, token = _verbraucht(db)
+    betreff = f"Re: x [#{task_id}-{token}]"
+    alt = FakePostfach([("1", betreff, "a@x.de", "A", "<a@x>")])
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, postfach=alt)
+        assert len(antwort._GEMELDET) == 1
+        antwort.hole_antworten(db, postfach=FakePostfach([]))
+        assert antwort._GEMELDET == set()
+        # Taucht sie wieder auf (z. B. nach Neustart), darf sie wieder melden.
+        antwort.hole_antworten(db, postfach=alt)
+    assert len(_zeilen(caplog)) == 2
+
+
+def test_ohne_message_id_gilt_betreff_und_absender(db, imap_env, mails, caplog):
+    task_id, token = _verbraucht(db)
+    betreff = f"Re: x [#{task_id}-{token}]"
+    p = FakePostfach([("1", betreff, "a@x.de", "A"), ("2", betreff, "b@x.de", "B")])
+    with caplog.at_level("INFO", logger="antwort"):
+        antwort.hole_antworten(db, postfach=p)
+        antwort.hole_antworten(db, postfach=p)
+    assert len(_zeilen(caplog)) == 2  # zwei Absender, je einmal
