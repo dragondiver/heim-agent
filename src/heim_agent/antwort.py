@@ -249,8 +249,12 @@ class Postfach:
         except Exception:  # noqa: BLE001 — beim Aufraeumen ist alles egal
             pass
 
-    def kandidaten(self) -> list[tuple[str, str, str]]:
-        """(uid, Betreff, Absender) der letzten Tage — nur Kopfzeilen.
+    def kandidaten(self) -> list[tuple[str, str, str, str]]:
+        """(laufende Nummer, Betreff, Absender, Message-ID) der letzten Tage — nur Kopfzeilen.
+
+        Die "uid" ist die Sequenznummer aus search/fetch, keine IMAP-UID: Sie
+        verschiebt sich, sobald im Postfach etwas geloescht wird. Wer sich eine
+        Mail merken will, nimmt die Message-ID (leer, wenn die Kopfzeile fehlt).
 
         Gesucht wird ueber das Datum, nicht ueber UNSEEN: Wer die Mail vorher
         auf dem Telefon liest, soll die Verarbeitung nicht verhindern. Und
@@ -263,7 +267,7 @@ class Postfach:
             return []
         raus = []
         for uid in daten[0].split():
-            ok, teil = self._m.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM)])")
+            ok, teil = self._m.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID)])")
             if ok != "OK" or not teil or not isinstance(teil[0], tuple):
                 continue
             kopf = email.message_from_bytes(teil[0][1])
@@ -272,6 +276,7 @@ class Postfach:
                     uid.decode(),
                     _entziffern(kopf.get("Subject", "")),
                     _entziffern(kopf.get("From", "")),
+                    str(kopf.get("Message-ID") or "").strip(),
                 )
             )
         return raus
@@ -365,16 +370,36 @@ def hole_antworten(conn: psycopg.Connection, postfach: Any = None, notifier=None
     return angelegt
 
 
+# Mails, zu denen schon eine Zeile im Log steht ("Marke ohne gueltigen Token")
+# oder die schon verarbeitet sind. Nur im Prozessspeicher: Nach einem Neustart
+# darf jede Mail einmal noch einmal gemeldet werden. Wegen der Suche nach Datum
+# (SUCHTAGE) bleibt eine Mail bis zu 14 Tage Kandidat, ohne diese Merkliste
+# stuende die Zeile bei jedem Minutenabruf im Log.
+_GEMELDET: set[str] = set()
+
+
+def _kennung(betreff: str, absender: str, message_id: str) -> str:
+    """Schluessel fuer _GEMELDET: die Message-ID, sonst Betreff plus Absender."""
+    return message_id or f"{betreff}\n{absender}"
+
+
 def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
+    kandidaten = postfach.kandidaten()
+    # Nur Kennungen behalten, die jetzt noch Kandidat sind: Faellt eine Mail
+    # aus dem Zeitfenster, faellt sie auch aus dem Speicher.
+    _GEMELDET.intersection_update(_kennung(b, a, m) for _, b, a, m in kandidaten)
     angelegt = 0
-    for uid, betreff, absender in postfach.kandidaten():
+    for uid, betreff, absender, message_id in kandidaten:
+        kennung = _kennung(betreff, absender, message_id)
         zerlegt = betreff_zerlegen(betreff)
         if zerlegt is None:
             continue  # fremde Post: nicht lesen, nicht anfassen
         task_id, token = zerlegt
         original = pruefe_token(conn, task_id, token)
         if original is None:
-            log.info("Marke ohne gueltigen Token bei #%s — ignoriert", task_id)
+            if kennung not in _GEMELDET:
+                log.info("Marke ohne gueltigen Token bei #%s — ignoriert", task_id)
+                _GEMELDET.add(kennung)
             continue
 
         # Keine Sperre, nur eine Beobachtung: Absender lassen sich faelschen.
@@ -409,6 +434,7 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
         if original["konsument"] != "heim-agent":
             neu = sprachkurs_folgeaufgabe(conn, original, text)
             angelegt += 1
+            _GEMELDET.add(kennung)  # verarbeitet: im naechsten Durchlauf keine Zeile
             if os.environ.get("ANTWORT_MELDUNG_SPRACHKURS", "1") != "0":
                 melde(
                     f"Antwort von Karin auf Camilles Brief (#{task_id})",
@@ -420,5 +446,6 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
 
         neu = folgeaufgabe(conn, original, text)
         angelegt += 1
+        _GEMELDET.add(kennung)  # verarbeitet: im naechsten Durchlauf keine Zeile
         log.info("Antwort auf #%s -> Folgeaufgabe #%s", task_id, neu)
     return angelegt
