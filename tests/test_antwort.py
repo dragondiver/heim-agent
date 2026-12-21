@@ -679,3 +679,64 @@ def test_kandidaten_message_id_mit_rohen_8bit_bytes_stuerzt_nicht_ab():
     k = _kandidaten(b"Subject: Re: x\r\nFrom: a@x.de\r\nMessage-ID: <\xe4\xf6@x.de>\r\n\r\n")
     assert len(k) == 1
     assert isinstance(k[0][3], str)
+
+
+# --- leere Antwort nur einmal melden (#160) ---------------------------------
+
+
+def _leer(task_id, token, uid="1", mid="<l@x>"):
+    return (uid, f"Re: x [#{task_id}-{token}]", "a@x.de", "> nur das Zitat", mid)
+
+
+def test_leere_antwort_wird_nur_einmal_gemeldet_und_nur_einmal_geholt(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    p = FakePostfach([_leer(task_id, token)])
+    antwort.hole_antworten(db, postfach=p)
+    antwort.hole_antworten(db, postfach=p)
+    assert len(mails) == 1
+    assert p.gelesen == ["1"]  # im zweiten Durchlauf nicht erneut geholt
+
+
+def test_leere_antwort_laesst_die_marke_gueltig(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    antwort.hole_antworten(db, postfach=FakePostfach([_leer(task_id, token)]))
+    assert antwort.pruefe_token(db, task_id, token) is not None
+
+
+def test_gescheiterte_meldung_wird_nicht_vermerkt(db, imap_env, monkeypatch):
+    task_id, token = _erledigt(db)
+    versuche = []
+
+    def kaputt(subject, body, an=""):
+        versuche.append(subject)
+        return False
+
+    monkeypatch.setattr(antwort.notify, "send", kaputt)
+    p = FakePostfach([_leer(task_id, token)])
+    antwort.hole_antworten(db, postfach=p)
+    antwort.hole_antworten(db, postfach=p)
+    assert len(versuche) == 2
+
+
+def test_zweite_richtige_antwort_kommt_nach_leerer_an_und_alte_leere_bleibt_still(
+    db, imap_env, mails, caplog
+):
+    task_id, token = _erledigt(db)
+    leer = _leer(task_id, token)
+    antwort.hole_antworten(db, postfach=FakePostfach([leer]))
+    richtig = ("2", f"Re: x [#{task_id}-{token}]", "a@x.de", "Abfahrt Stuttgart", "<r@x>")
+    p = FakePostfach([leer, richtig])
+    with caplog.at_level("INFO", logger="antwort"):
+        assert antwort.hole_antworten(db, postfach=p) == 1
+        assert antwort.hole_antworten(db, postfach=p) == 0
+    assert p.gelesen == ["2"]
+    assert _zeilen(caplog) == []  # die alte leere Mail macht keine neue Zeile
+    assert len(mails) == 1
+
+
+def test_zweite_andere_leere_mail_bekommt_eigene_meldung(db, imap_env, mails):
+    task_id, token = _erledigt(db)
+    p = FakePostfach([_leer(task_id, token), _leer(task_id, token, "2", "<m@x>")])
+    antwort.hole_antworten(db, postfach=p)
+    antwort.hole_antworten(db, postfach=p)
+    assert len(mails) == 2

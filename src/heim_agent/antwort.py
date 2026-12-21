@@ -370,8 +370,8 @@ def hole_antworten(conn: psycopg.Connection, postfach: Any = None, notifier=None
     return angelegt
 
 
-# Mails, zu denen schon eine Zeile im Log steht ("Marke ohne gueltigen Token")
-# oder die schon verarbeitet sind. Nur im Prozessspeicher: Nach einem Neustart
+# Mails, zu denen schon eine Zeile im Log steht ("Marke ohne gueltigen Token"),
+# die schon verarbeitet sind oder deren leere Antwort schon gemeldet ist. Nur im Prozessspeicher: Nach einem Neustart
 # darf jede Mail einmal noch einmal gemeldet werden. Wegen der Suche nach Datum
 # (SUCHTAGE) bleibt eine Mail bis zu 14 Tage Kandidat, ohne diese Merkliste
 # stuende die Zeile bei jedem Minutenabruf im Log.
@@ -409,16 +409,22 @@ def _durchlauf(conn: psycopg.Connection, postfach: Any, melde) -> int:
                 "Antwort auf #%s kommt von '%s', erwartet war '%s'", task_id, absender, erwartet
             )
 
+        if kennung in _GEMELDET:
+            continue  # leere Antwort, schon gemeldet: nicht noch einmal holen
+
         text = text_herausschaelen(postfach.text(uid))
         postfach.als_gelesen(uid)
         if not text:
             # 'Danke' ist ein Missverstaendnis, kein Auftrag — aber es still
-            # zu verschlucken waere schlimmer als die eine Mail.
-            melde(
+            # zu verschlucken waere schlimmer als die eine Mail. Die Marke
+            # bleibt gueltig, eine zweite, richtige Antwort kommt noch an.
+            # Vermerkt wird nur, wenn die Mail wirklich raus ist.
+            if melde(
                 f"Antwort auf Aufgabe #{task_id} war leer",
                 "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "
                 "ist keine Folgeaufgabe entstanden.",
-            )
+            ):
+                _GEMELDET.add(kennung)
             continue
 
         # Eine Antwort von Karin auf Camilles Brief wird seit #52 zu einer
