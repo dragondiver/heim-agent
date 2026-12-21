@@ -60,7 +60,7 @@ existieren. Das Rezept nimmt ein Wegwerf-Postgres in Docker auf Port 55432
 ```bash
 docker run -d --name heim-test-db -p 55432:5432 \
   -e POSTGRES_PASSWORD=test -e POSTGRES_DB=agent_tasks postgres:16
-until docker exec heim-test-db pg_isready -U postgres -d agent_tasks; do sleep 1; done
+until docker exec heim-test-db pg_isready -h 127.0.0.1 -U postgres -d agent_tasks; do sleep 1; done
 docker exec heim-test-db psql -U postgres -d agent_tasks -v ON_ERROR_STOP=1 -c "CREATE ROLE agent;"
 docker exec -i heim-test-db psql -U postgres -d agent_tasks -v ON_ERROR_STOP=1 < db/schema.sql
 export TASKS_TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/agent_tasks
