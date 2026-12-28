@@ -169,6 +169,13 @@ Ein Gerät ergänzen: einen `[[entity]]`-Block in `haus_freigabe.toml` anlegen
 `home-mcp` neu starten. Domains außer `cover`, `light` und `switch` lehnt das
 Laden der Datei ab; ein Tippfehler lässt den Dienst nicht starten.
 
+Die Routinen brauchen die Haus-Werkzeuge nicht und lesen fremde Webseiten.
+Deshalb sperrt die Einstellung `disallowed_tools` in beiden Routinen
+`mcp__heim-agent-oauth__haus_schalten`, `mcp__heim-agent-oauth__haus_zustand`
+und `mcp__heim-agent-oauth__cancel_task`. `permitted_tools` am Connector sperrt
+nichts (gemessen am 28.12.2026). Wer eine Routine neu anlegt, trägt die Sperre
+wieder ein und prüft in einem Testlauf, dass `ToolSearch` die drei nicht findet.
+
 Handprobe nach dem Deploy: in claude.ai den Connector neu laden, dann
 „Fahr die Jalousie links im Wohnzimmer auf 50 Prozent und danach wieder ganz
 auf“ sagen. Prüfen, dass die Jalousie fährt, `haus_zustand` die Position

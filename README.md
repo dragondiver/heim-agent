@@ -183,6 +183,14 @@ ID from HA, plain-text name, `aktionen`), run the tests, deploy and restart
 `home-mcp`. When the file is loaded, it rejects domains other than `cover`,
 `light` and `switch`. A typo stops the service from starting.
 
+The routines do not need the house tools, and they read web pages from other
+people. For this reason, the setting `disallowed_tools` in both routines blocks
+`mcp__heim-agent-oauth__haus_schalten`, `mcp__heim-agent-oauth__haus_zustand`
+and `mcp__heim-agent-oauth__cancel_task`. `permitted_tools` on the connector
+blocks nothing (measured on 28 December 2026). If you create a routine again,
+set the block again. Then do a test run and make sure that `ToolSearch` does not
+find the three tools.
+
 Manual test after the deploy: reload the connector in claude.ai, then say "Move
 the left blind in the living room to 50 percent and then fully up again." Check
 that the blind moves, that `haus_zustand` reports the position and that the
