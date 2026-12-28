@@ -88,7 +88,7 @@ def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[st
     geholt hat. Ohne die Karenz wuerden beide um dieselbe Arbeit rennen — und
     der Worker kostet Geld, Cowork nicht.
     """
-    _erschoepfte_abschliessen(conn)
+    fail_exhausted_tasks(conn)
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
             f"""
@@ -130,7 +130,7 @@ def has_claimable_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) ->
     return row[0]
 
 
-def _erschoepfte_abschliessen(conn: psycopg.Connection) -> None:
+def fail_exhausted_tasks(conn: psycopg.Connection) -> None:
     """Liegengebliebene Aufgaben, die schon MAX_CLAIM_ATTEMPTS-mal
     zurueckgeholt wurden, werden nicht noch einmal vergeben, sondern als
     gescheitert abgeschlossen — und gemeldet, denn kein Fehlerpfad endet still.

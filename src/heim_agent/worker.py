@@ -115,6 +115,10 @@ def run_once(
     Rueckgabe False heisst: nichts getan (nichts liegengeblieben oder Budget
     erschoepft).
     """
+    # Before the budget check: this calls no model, and past the budget
+    # claim_task, which also does it, is never reached.
+    queue.fail_exhausted_tasks(conn)
+
     if _month_spend(conn) >= budget_usd:
         # Only speak up if there is a task the worker would take over right
         # now, and only once per month and budget: it runs every minute.
