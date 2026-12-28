@@ -209,6 +209,65 @@ def test_leere_zeilen_zaehlen_bei_der_reichweite_nicht():
     assert antwort.text_herausschaelen("Hallo\n" + roh) == "Hallo"
 
 
+@pytest.mark.parametrize(
+    "kopf",
+    [
+        # Gmail deutsch und englisch, an der Adresse umbrochen
+        "Am Mo., 14. Aug. 2026 um 09:00 Uhr schrieb Heim-Agent <\nagent@example.com>:",
+        "On Mon, Aug 14, 2026 at 9:00\u202fAM Heim-Agent <agent@example.com>\nwrote:",
+        "On Mon, Aug 14, 2026 at 9:00\nAM Heim-Agent <agent@example.com> wrote:",
+        # drei Zeilen
+        "Am Mo., 14. Aug. 2026 um 09:00 Uhr schrieb\n"
+        "Heim-Agent vom Beispielverein Musterstadt <\nagent@example.com>:",
+        # Apple Mail
+        "Am 14.08.2026 um 09:00 schrieb Heim-Agent <agent@example.com>:",
+        "On 14 Aug 2026, at 09:00, Heim-Agent <agent@example.com> wrote:",
+        # Outlook
+        'Am 14.08.26, 09:00 schrieb "Heim-Agent" <agent@example.com>:',
+        "On 8/14/26 9:00 AM, Heim-Agent wrote:",
+    ],
+)
+def test_zitatkopf_der_mailprogramme_schneidet_ab(kopf):
+    # Ohne ">" davor: nur der Kopf selbst kann den Schnitt ausloesen.
+    assert antwort.text_herausschaelen(f"{VORSATZ}{kopf}\n\n alter Text") == VORSATZ.strip()
+
+
+def test_langer_anzeigename_wird_erkannt():
+    kopf = (
+        "On Monday, August 14, 2026 at 9:00 AM Heim-Agent vom Beispielverein "
+        "Musterstadt und Umgebung <heim-agent.benachrichtigung@example.com> wrote:"
+    )
+    assert antwort.text_herausschaelen(f"{VORSATZ}{kopf}\n\n> alt") == VORSATZ.strip()
+
+
+def test_zitatkopf_ohne_doppelpunkt_mit_zitat_darunter():
+    roh = f"{VORSATZ}Am 14.08.2026 um 09:00 schrieb Heim-Agent\n\n> Sevedstorp"
+    assert antwort.text_herausschaelen(roh) == VORSATZ.strip()
+
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "Am Freitag schrieb mir Karin, dass sie später kommt.\nBitte Abfahrt Stuttgart ergänzen.",
+        "Passt so.\nAm Freitag schrieb mir Karin, dass sie später kommt.",
+        "On Friday Karin wrote me that she will be late.\nPlease add Stuttgart.",
+        # Doppelpunkt, aber kein Datum: eigener Text darunter bleibt.
+        "Am Freitag schrieb Karin:\nIch komme erst um 9.",
+        # Datum, aber kein Beleg
+        "Am 14.08.2026 schrieb mir Karin, dass sie spaeter kommt.\nBitte aendern.",
+        # ueber mehrere Zeilen ohne Adresse ist kein Kopf
+        "Am 14.08.2026 um 09:00 kommt der Zug.\nKarin schrieb mir dazu:\nBitte abholen.",
+    ],
+)
+def test_satz_mit_am_schrieb_bleibt(roh):
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_eigene_zeile_direkt_vor_dem_kopf_bleibt():
+    roh = "Am Freitag passt es.\nAm 14.08.2026 um 09:00 schrieb Heim-Agent <a@example.com>:\n alt"
+    assert antwort.text_herausschaelen(roh) == "Am Freitag passt es."
+
+
 def test_ueberlanger_text_wird_gekappt():
     assert len(antwort.text_herausschaelen("x" * 5000)) == antwort.MAX_TEXT
 
@@ -552,6 +611,20 @@ def test_trenner_ohne_leerzeichen():
 
 
 @pytest.mark.parametrize(
+    "rest",
+    ["\n".join(f"Punkt {i}" for i in range(9)), "Bitte Stuttgart, nicht Berlin. " * 3],
+)
+def test_trenner_mit_langem_rest_bleibt(rest):
+    roh = f"Hallo\n--\n{rest.strip()}"
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_zweiter_trenner_schneidet_die_signatur_ab():
+    eigen = "Hallo\n--\n" + "\n".join(f"Punkt {i}" for i in range(9))
+    assert antwort.text_herausschaelen(f"{eigen}\n-- \nMax Muster") == eigen
+
+
+@pytest.mark.parametrize(
     "gruss",
     [
         "Viele Gr\u00fc\u00dfe",
@@ -849,6 +922,24 @@ def test_unbekannter_zeichensatz_im_text_wirft_nicht():
         b"Content-Transfer-Encoding: 8bit\r\n\r\nAntwort\r\n"
     )
     assert antwort._nur_text(email.message_from_bytes(roh)).strip() == "Antwort"
+
+
+@pytest.mark.parametrize("zeichensatz", ["utf\x00", "idna"])
+def test_unbrauchbarer_zeichensatz_faellt_auf_utf8_zurueck(zeichensatz):
+    assert antwort._dekodieren("Grüße".encode(), zeichensatz) == "Grüße"
+
+
+def test_abweichender_absender_steht_nicht_im_log(db, imap_env, mails, caplog, monkeypatch):
+    monkeypatch.setenv("NOTIFY_EMAIL_FLORIAN", "florian@example.com")
+    task_id, token = _erledigt(db)
+    absender = "Fremd <fremd@example.com>\nERROR gefaelscht"
+    p = FakePostfach([("1", f"Re: x [#{task_id}-{token}]", absender, "Hallo", "<a@x>")])
+    with caplog.at_level("INFO", logger="antwort"):
+        assert antwort.hole_antworten(db, postfach=p) == 1
+    warnungen = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnungen) == 1
+    assert "fremd@example.com" not in warnungen[0]
+    assert "\n" not in warnungen[0]
 
 
 # --- eine kaputte Mail haelt die anderen nicht auf --------------------------
