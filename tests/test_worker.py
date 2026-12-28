@@ -1,11 +1,17 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from heim_agent import queue
+from heim_agent import queue, worker
 from heim_agent.processor import ProcessResult
 from heim_agent.worker import FALLBACK_AFTER_MINUTES, LazyClient, run_once
+
+
+@pytest.fixture(autouse=True)
+def _clear_budget_reported():
+    """Module state must not leak between tests."""
+    getattr(worker, "_BUDGET_REPORTED", set()).clear()
 
 
 def _task(db, desc="Fahrzeit?", **kw):
@@ -71,6 +77,81 @@ def test_budget_erreicht_ohne_wartende_aufgaben_schweigt(db):
     notify = MagicMock()
     assert run_once(db, MagicMock(), model="m", budget_usd=9.0, notify=notify) is False
     notify.assert_not_called()
+
+
+def _exhaust_budget(db):
+    db.execute("INSERT INTO monthly_spend (month, usd) VALUES (to_char(now(),'YYYY-MM'), 9.5)")
+    db.commit()
+
+
+def _run(db, notify, budget=9.0) -> bool:
+    return run_once(db, MagicMock(), model="m", budget_usd=budget, notify=notify)
+
+
+def test_budget_mail_is_sent_once_and_leaves_the_task_alone(db):
+    _exhaust_budget(db)
+    tid = _task(db)
+    before = queue.get_task(db, tid)
+    notify = MagicMock(return_value=True)
+    assert _run(db, notify) is False
+    assert _run(db, notify) is False
+    notify.assert_called_once()
+    assert queue.get_task(db, tid) == before
+
+
+def test_budget_mail_is_retried_until_it_goes_out(db):
+    _exhaust_budget(db)
+    _task(db)
+    notify = MagicMock(side_effect=[False, True, True])
+    for _ in range(3):
+        _run(db, notify)
+    assert notify.call_count == 2
+
+
+def test_budget_mail_is_sent_again_for_new_month_or_other_budget(db, monkeypatch):
+    _exhaust_budget(db)
+    _task(db)
+    notify = MagicMock(return_value=True)
+    _run(db, notify)
+    _run(db, notify)
+    assert notify.call_count == 1
+    _run(db, notify, budget=9.5)
+    _run(db, notify, budget=9.5)
+    assert notify.call_count == 2
+    monkeypatch.setattr(worker, "_current_month", lambda conn: "2099-01")
+    _run(db, notify, budget=9.5)
+    _run(db, notify, budget=9.5)
+    assert notify.call_count == 3
+
+
+@pytest.mark.parametrize("due_in_days", [None, 7], ids=["fresh", "due_later"])
+def test_no_budget_mail_for_a_task_the_worker_would_not_take(db, due_in_days):
+    _exhaust_budget(db)
+    due = datetime.now(UTC) + timedelta(days=due_in_days) if due_in_days else None
+    queue.add_task(db, source="test", agent_type="research", description="x", scheduled_for=due)
+    notify = MagicMock(return_value=True)
+    assert _run(db, notify) is False
+    notify.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "attempts, mails", [(0, 1), (queue.MAX_CLAIM_ATTEMPTS, 0)], ids=["stale", "used_up"]
+)
+def test_budget_mail_for_abandoned_running_task(db, attempts, mails):
+    """claim_task would take over a stale task, but not one that used up its attempts."""
+    _exhaust_budget(db)
+    tid = _task(db)
+    db.execute(
+        "UPDATE tasks SET status = 'running', claim_attempts = %s, "
+        "started_at = now() - make_interval(mins => %s) WHERE id = %s",
+        (attempts, queue.STALE_RUNNING_MINUTES + 5, tid),
+    )
+    db.commit()
+    before = queue.get_task(db, tid)
+    notify = MagicMock(return_value=True)
+    _run(db, notify)
+    assert notify.call_count == mails
+    assert queue.get_task(db, tid) == before
 
 
 def test_wiederkehr_legt_folgeaufgabe_an(db):

@@ -583,10 +583,11 @@ def _mail(
     text = text_herausschaelen(postfach.text(uid))
     postfach.als_gelesen(uid)
     if not text:
-        # 'Danke' ist ein Missverstaendnis, kein Auftrag — aber es still
-        # zu verschlucken waere schlimmer als die eine Mail. Die Marke
-        # bleibt gueltig, eine zweite, richtige Antwort kommt noch an.
-        # Vermerkt wird nur, wenn die Mail wirklich raus ist.
+        # Empty means the reply holds nothing but the quote. A bare 'Danke'
+        # is not empty and creates a follow-up task. Dropping an empty reply
+        # silently would be worse than one mail. The token stays valid, so a
+        # second, proper reply still arrives. Recorded only once the mail has
+        # actually gone out.
         if kennung not in _LEER_GEMELDET and melde(
             f"Antwort auf Aufgabe #{task_id} war leer",
             "Die Antwort enthielt ausser dem Zitat keinen Text, deshalb "

@@ -31,7 +31,12 @@ POLL_SECONDS = 60
 # Cowork laeuft alle fuenf Minuten. Was nach einer halben Stunde immer noch
 # wartet, hat dort niemand angefasst — erst dann lohnt der teure Weg.
 FALLBACK_AFTER_MINUTES = 30
-Notifier = Callable[[str, str], None]
+# Returns whether the message actually went out (see notify.send).
+Notifier = Callable[[str, str], bool]
+
+# (month, budget) pairs whose "budget reached" mail went out. In memory only:
+# after a restart it may be sent once more.
+_BUDGET_REPORTED: set[tuple[str, float]] = set()
 
 
 class LazyClient:
@@ -62,6 +67,11 @@ def _month_spend(conn: psycopg.Connection) -> float:
     return float(row[0]) if row else 0.0
 
 
+def _current_month(conn: psycopg.Connection) -> str:
+    """The month monthly_spend is keyed by, as the database sees it."""
+    return conn.execute("SELECT to_char(now(), 'YYYY-MM')").fetchone()[0]
+
+
 def _add_spend(conn: psycopg.Connection, usd: float) -> None:
     conn.execute(
         """
@@ -83,11 +93,11 @@ def _heartbeat(conn: psycopg.Connection) -> None:
 
 
 def melde_queue(conn: psycopg.Connection) -> None:
-    """Die Zahl der wartenden Aufgaben an Home Assistant geben (#58).
+    """Report the number of waiting tasks to Home Assistant (#58).
 
-    "Wartend" heisst hier dasselbe wie beim Budget-Alarm oben: status
-    'queued' fuer den Konsumenten heim-agent — auch terminierte Aufgaben, die
-    noch nicht faellig sind. Laufende zaehlen nicht, an denen arbeitet jemand.
+    "Waiting" means status 'queued' for the consumer heim-agent, including
+    scheduled tasks that are not due yet. Running tasks do not count, someone
+    is working on them.
     """
     ha_sensor.melde_queue(queue.count_tasks(conn, status="queued"))
 
@@ -106,15 +116,19 @@ def run_once(
     erschoepft).
     """
     if _month_spend(conn) >= budget_usd:
-        # Nur meckern, wenn tatsaechlich Arbeit liegenbleibt — sonst kaeme
-        # die Mail im Minutentakt.
-        if queue.list_tasks(conn, status="queued"):
-            notify(
+        # Only speak up if there is a task the worker would take over right
+        # now, and only once per month and budget: it runs every minute.
+        key = (_current_month(conn), budget_usd)
+        if key not in _BUDGET_REPORTED and queue.has_claimable_task(
+            conn, min_age_minutes=FALLBACK_AFTER_MINUTES
+        ):
+            if notify(
                 "Budget erreicht — Worker pausiert",
                 f"Das Monatsbudget von {budget_usd:.2f} $ ist aufgebraucht.\n"
                 "Aufgaben bleiben in der Queue liegen, bis "
                 "WORKER_MONTHLY_BUDGET_USD erhoeht wird oder der Monat wechselt.",
-            )
+            ):
+                _BUDGET_REPORTED.add(key)
         return False
 
     task = queue.claim_task(conn, min_age_minutes=FALLBACK_AFTER_MINUTES)
