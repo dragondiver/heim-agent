@@ -20,6 +20,7 @@ markiert, nicht verschoben — sie kostet uns einen Zeichenkettenvergleich.
 import email
 import email.header
 import email.message
+import html
 import imaplib
 import logging
 import os
@@ -51,12 +52,36 @@ MAX_ERGEBNIS = 6000
 # Schnitt landet das alte Ergebnis in der neuen Aufgabe.
 ZITAT = re.compile(
     r"^\s*(>"
-    r"|Am .{0,80}\bschrieb\b"
-    r"|On .{0,80}\bwrote\b"
     r"|-{2,}\s*Urspr(ü|ue)ngliche Nachricht"
     r"|-{2,}\s*Original Message)",
     re.IGNORECASE,
 )
+
+# "Am … schrieb" und "On … wrote" stehen auch in normalen Saetzen. Ein
+# Zitatkopf ist es erst, wenn Datum oder Uhrzeit direkt folgen (davor hoechstens
+# der Wochentag, so schreiben es die Mailprogramme) und ein Beleg da ist:
+# Doppelpunkt am Ende oder danach eine Zeile mit ">".
+_WOCHENTAG = (
+    r"(?:Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonnabend|Sonntag"
+    r"|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
+    r"|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Mo|Di|Mi|Do|Fr|Sa|So)\b\.?,?\s+"
+)
+_MONAT = r"(?:Jan|Jän|Feb|Mär|Mar|Apr|Mai|May|Jun|Jul|Aug|Sep|Okt|Oct|Nov|Dez|Dec)[a-zä]*\.?"
+ZITATKOPF_ANFANG = re.compile(
+    rf"^\s*(?:Am|On)\s+(?:{_WOCHENTAG})?"
+    r"(?:\d{4}|\d{1,2}[./]\d{1,2}[./]|\d{1,2}:\d{2}"
+    rf"|\d{{1,2}}\.?\s+{_MONAT}|{_MONAT}\s+\d{{1,2}})",
+    re.IGNORECASE,
+)
+ZITATKOPF_VERB = re.compile(r"\b(schrieb|wrote)\b", re.IGNORECASE)
+# Yahoo und web.de: "hat X <a@b> Folgendes geschrieben:". Gilt nur mit Adresse,
+# sonst ginge "Am 3.8. hatte ich Folgendes geschrieben:" verloren.
+ZITATKOPF_FOLGENDES = re.compile(r"\bFolgendes\s+geschrieben\b", re.IGNORECASE)
+# Umbrochen wird ein Kopf wegen "Name <adresse>". Ohne das sind mehrere Zeilen
+# eigener Text.
+ZITATKOPF_ADRESSE = re.compile(r"<\s*[^<>\s]*@")
+# So viele Zeilen darf ein umbrochener Zitatkopf haben.
+ZITATKOPF_ZEILEN = 3
 
 # "Von:"/"From:" allein ist kein Zitatkopf: "Von: Stuttgart Hbf / Nach: Berlin"
 # steht auch in einer echten Antwort. Ein Zitatkopf hat in den naechsten
@@ -144,24 +169,28 @@ GRUSS = re.compile(
     r"|beste gr\u00fc\u00dfe|liebe gr\u00fc\u00dfe|lg|gru\u00df)"
     rf"(?![\w])[,.!]*(\s+{_NAME}(\s+{_NAME})?)?\s*$",
 )
-# Nach einer Grusszeile gilt der Rest als Signatur, wenn er kurz bleibt.
+# Nach einer Grusszeile oder "--" gilt der Rest als Signatur, wenn er kurz bleibt.
 SIGNATUR_MAX_ZEILEN = 8
 SIGNATUR_MAX_BREITE = 80
 
 
+def _ist_kurzer_rest(zeilen: list[str]) -> bool:
+    rest = [z for z in zeilen if z.strip()]
+    return len(rest) <= SIGNATUR_MAX_ZEILEN and all(
+        len(z.strip()) <= SIGNATUR_MAX_BREITE for z in rest
+    )
+
+
 def _signatur_abschneiden(zeilen: list[str]) -> list[str]:
     for i, zeile in enumerate(zeilen):
-        if zeile.rstrip() == "--":
+        if zeile.rstrip() == "--" and _ist_kurzer_rest(zeilen[i + 1 :]):
             return zeilen[:i]
     # Eine Grusszeile ganz am Anfang ist eine Anrede, keine Signatur.
     erste = next((i for i, z in enumerate(zeilen) if z.strip()), len(zeilen))
     for i, zeile in enumerate(zeilen):
         if i <= erste or not GRUSS.match(zeile):
             continue
-        rest = [z for z in zeilen[i + 1 :] if z.strip()]
-        if len(rest) <= SIGNATUR_MAX_ZEILEN and all(
-            len(z.strip()) <= SIGNATUR_MAX_BREITE for z in rest
-        ):
+        if _ist_kurzer_rest(zeilen[i + 1 :]):
             return zeilen[:i]
     return zeilen
 
@@ -172,12 +201,40 @@ def _ist_zitatkopf(folgezeilen: list[str]) -> bool:
     return any(KOPF_BEWEIS.match(z) for z in naechste)
 
 
+def _ist_am_schrieb_kopf(zeilen: list[str], ab: int) -> bool:
+    """Beginnt in Zeile ``ab`` ein "Am … schrieb"-Kopf, auch umbrochen?"""
+    if not ZITATKOPF_ANFANG.match(zeilen[ab]):
+        return False
+    kopf: list[str] = []
+    for i in range(ab, min(ab + ZITATKOPF_ZEILEN, len(zeilen))):
+        zeile = zeilen[i]
+        if not zeile.strip() or zeile.lstrip().startswith(">"):
+            break
+        if i > ab and ZITATKOPF_ANFANG.match(zeile):
+            break  # hier beginnt der naechste Kopf, die Zeilen davor sind eigene
+        # Manche Programme haengen eine unsichtbare Schreibrichtungsmarke an.
+        kopf.append(zeile.strip().strip("\u200e\u200f"))
+        text = " ".join(kopf)
+        if i > ab and not ZITATKOPF_ADRESSE.search(text):
+            continue
+        if not (ZITATKOPF_VERB.search(text) or ("@" in text and ZITATKOPF_FOLGENDES.search(text))):
+            continue
+        if text.endswith(":"):
+            return True
+        j = i + 1
+        while j < len(zeilen) and not zeilen[j].strip():
+            j += 1
+        if j < len(zeilen) and zeilen[j].lstrip().startswith(">"):
+            return True
+    return False
+
+
 def text_herausschaelen(roh: str) -> str:
     """Die Antwort ohne mitzitiertes Original und ohne Signatur, gekappt auf MAX_TEXT."""
     alle = (roh or "").splitlines()
     zeilen: list[str] = []
     for i, zeile in enumerate(alle):
-        if ZITAT.match(zeile):
+        if ZITAT.match(zeile) or _ist_am_schrieb_kopf(alle, i):
             break
         if KOPF_ANFANG.match(zeile) and _ist_zitatkopf(alle[i + 1 :]):
             break
@@ -350,7 +407,7 @@ def _entziffern(wert: str) -> str:
 
 
 def _dekodieren(roh: bytes, zeichensatz: str | None) -> str:
-    """Bytes lesen; ein unbekannter Zeichensatz faellt auf UTF-8 zurueck.
+    """Bytes lesen; ein unbekannter oder unbrauchbarer Zeichensatz faellt auf UTF-8 zurueck.
 
     Ohne den Rueckfall wirft ``decode`` ein ``LookupError``, das bis in die
     Hauptschleife des Workers laeuft und ihn bei jedem Start an derselben
@@ -358,13 +415,19 @@ def _dekodieren(roh: bytes, zeichensatz: str | None) -> str:
     """
     try:
         return roh.decode(zeichensatz or "utf-8", "replace")
-    except LookupError:
+    except (LookupError, ValueError):
+        # ValueError: etwa "utf\\x00"; UnicodeError (darunter): "idna".
         return roh.decode("utf-8", "replace")
+
+
+# Im HTML stehen Zeilenwechsel als Marken. Ohne sie stuende das Zitat in
+# derselben Zeile wie sein Kopf, und der Kopf endete nicht mehr auf ":".
+HTML_UMBRUCH = re.compile(r"<br\b[^>]*>|</(?:div|p|li|tr)\s*>|<blockquote\b[^>]*>", re.IGNORECASE)
 
 
 def _nur_text(nachricht: email.message.Message) -> str:
     """text/plain bevorzugen; gibt es nur HTML, die Marken grob entfernen."""
-    html = ""
+    hypertext = ""
     for teil in nachricht.walk() if nachricht.is_multipart() else [nachricht]:
         if teil.get_content_maintype() == "multipart":
             continue
@@ -374,9 +437,11 @@ def _nur_text(nachricht: email.message.Message) -> str:
         text = _dekodieren(roh, teil.get_content_charset())
         if teil.get_content_type() == "text/plain":
             return text
-        if teil.get_content_type() == "text/html" and not html:
-            html = text
-    return re.sub(r"<[^>]+>", " ", html) if html else ""
+        if teil.get_content_type() == "text/html" and not hypertext:
+            hypertext = text
+    ohne_marken = re.sub(r"<[^>]+>", " ", HTML_UMBRUCH.sub("\n", hypertext))
+    # Erst jetzt, sonst hielte der Schritt davor "&lt;a@b&gt;" fuer eine Marke.
+    return html.unescape(ohne_marken)
 
 
 def _fehler_melden(conn: psycopg.Connection, notifier, fehler: Exception) -> None:
@@ -509,9 +574,8 @@ def _mail(
     # Keine Sperre, nur eine Beobachtung: Absender lassen sich faelschen.
     erwartet = notify.empfaenger(original["deliver_to"] or "")
     if erwartet and erwartet.lower() not in absender.lower():
-        log.warning(
-            "Antwort auf #%s kommt von '%s', erwartet war '%s'", task_id, absender, erwartet
-        )
+        # Ohne den Absender: fremde Kopfzeile, koennte Logzeilen faelschen.
+        log.warning("Antwort auf #%s kommt nicht von '%s'", task_id, erwartet)
 
     if message_id and kennung in _LEER_GEMELDET:
         return 0  # leere Antwort, schon gemeldet: nicht noch einmal holen

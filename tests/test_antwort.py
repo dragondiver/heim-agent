@@ -1,3 +1,5 @@
+import email.message
+
 import psycopg
 import pytest
 from psycopg.pq import TransactionStatus
@@ -207,6 +209,140 @@ def test_leere_zeilen_zaehlen_bei_der_reichweite_nicht():
     roh = "Von: Stuttgart\n\n\n1\n\n2\n3\n4\nBetreff: Berlin"
     # Fuenf nicht leere Zeilen nach "Von:", die fuenfte ist "Betreff:".
     assert antwort.text_herausschaelen("Hallo\n" + roh) == "Hallo"
+
+
+@pytest.mark.parametrize(
+    "kopf",
+    [
+        # Gmail deutsch und englisch, an der Adresse umbrochen
+        "Am Mo., 14. Aug. 2026 um 09:00 Uhr schrieb Heim-Agent <\nagent@example.com>:",
+        "On Mon, Aug 14, 2026 at 9:00\u202fAM Heim-Agent <agent@example.com>\nwrote:",
+        "On Mon, Aug 14, 2026 at 9:00\nAM Heim-Agent <agent@example.com> wrote:",
+        # drei Zeilen
+        "Am Mo., 14. Aug. 2026 um 09:00 Uhr schrieb\n"
+        "Heim-Agent vom Beispielverein Musterstadt <\nagent@example.com>:",
+        # Apple Mail
+        "Am 14.08.2026 um 09:00 schrieb Heim-Agent <agent@example.com>:",
+        "On 14 Aug 2026, at 09:00, Heim-Agent <agent@example.com> wrote:",
+        # Outlook
+        'Am 14.08.26, 09:00 schrieb "Heim-Agent" <agent@example.com>:',
+        "On 8/14/26 9:00 AM, Heim-Agent wrote:",
+    ],
+)
+def test_zitatkopf_der_mailprogramme_schneidet_ab(kopf):
+    # Ohne ">" davor: nur der Kopf selbst kann den Schnitt ausloesen.
+    assert antwort.text_herausschaelen(f"{VORSATZ}{kopf}\n\n alter Text") == VORSATZ.strip()
+
+
+def test_langer_anzeigename_wird_erkannt():
+    kopf = (
+        "On Monday, August 14, 2026 at 9:00 AM Heim-Agent vom Beispielverein "
+        "Musterstadt und Umgebung <heim-agent.benachrichtigung@example.com> wrote:"
+    )
+    assert antwort.text_herausschaelen(f"{VORSATZ}{kopf}\n\n> alt") == VORSATZ.strip()
+
+
+def test_zitatkopf_ohne_doppelpunkt_mit_zitat_darunter():
+    roh = f"{VORSATZ}Am 14.08.2026 um 09:00 schrieb Heim-Agent\n\n> Sevedstorp"
+    assert antwort.text_herausschaelen(roh) == VORSATZ.strip()
+
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "Am Freitag schrieb mir Karin, dass sie später kommt.\nBitte Abfahrt Stuttgart ergänzen.",
+        "Passt so.\nAm Freitag schrieb mir Karin, dass sie später kommt.",
+        "On Friday Karin wrote me that she will be late.\nPlease add Stuttgart.",
+        # Doppelpunkt, aber kein Datum: eigener Text darunter bleibt.
+        "Am Freitag schrieb Karin:\nIch komme erst um 9.",
+        # Datum, aber kein Beleg
+        "Am 14.08.2026 schrieb mir Karin, dass sie spaeter kommt.\nBitte aendern.",
+        # ueber mehrere Zeilen ohne Adresse ist kein Kopf
+        "Am 14.08.2026 um 09:00 kommt der Zug.\nKarin schrieb mir dazu:\nBitte abholen.",
+    ],
+)
+def test_satz_mit_am_schrieb_bleibt(roh):
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_eigene_zeile_direkt_vor_dem_kopf_bleibt():
+    roh = "Am 1.8. passt es\nAm 14.08.2026 um 09:00 schrieb Heim-Agent <a@example.com>:\n alt"
+    assert antwort.text_herausschaelen(roh) == "Am 1.8. passt es"
+
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "On the way back we should stop at 14:30 in Ulm because my mother, as you may "
+        "remember from last week, wrote down these things:\n- bread",
+        "Am 14.08.2026 um 09:00 kommt der Zug.\nKarin schrieb mir von karin@example.com "
+        "dazu:\nBitte abholen.",
+        "Am Freitag um 9:00 schrieb Karin:\nIch komme spaeter.",
+        "Am Freitag schrieb der Vermieter zu Wohnung 1204:\nBitte pruefen.",
+        "Am 3.8. hatte ich Folgendes geschrieben:\nBitte Stuttgart",
+        # vier Zeilen sind kein umbrochener Kopf
+        "Am 14.08.2026 um 09:00\nkommt der Zug\nmit Karin\nsie schrieb <k@example.com>:",
+        # eine Leerzeile beendet den Kopf
+        "Am 14.08.2026 um 09:00 kommt der Zug\n\nKarin schrieb <k@example.com>:\nBitte.",
+    ],
+)
+def test_eigener_text_mit_am_oder_on_bleibt(roh):
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_zitatzeile_beendet_den_kopf():
+    roh = "Am 14.08.2026 um 09:00 kommt der Zug\n> Karin schrieb <k@example.com>:"
+    assert antwort.text_herausschaelen(roh) == "Am 14.08.2026 um 09:00 kommt der Zug"
+
+
+@pytest.mark.parametrize(
+    "kopf",
+    [
+        "Am Montag, 28. Dezember 2026 um 17:53:00 MEZ hat Heim-Agent <a@example.com> "
+        "Folgendes geschrieben:",
+        "Am Montag, 28. Dezember 2026 um 17:53:00 MEZ hat Heim-Agent <a@example.com> "
+        "Folgendes\ngeschrieben:",
+        "Am Montag, 28. Dezember schrieb Heim-Agent:",
+        "Am 28.12.2026 um 17:53 schrieb Heim-Agent <a@example.com>:\u200e",
+        "Am 28.12.2026 um 17:53 schrieb\nOn Behalf Team <a@example.com>:",
+        "On Dec 28, 2026, at 5:53\u202fPM, Heim-Agent <a@example.com> wrote:",
+    ],
+)
+def test_weitere_zitatkoepfe_schneiden_ab(kopf):
+    assert antwort.text_herausschaelen(f"{VORSATZ}{kopf}\n\n alter Text") == VORSATZ.strip()
+
+
+ADRESSE = '&lt;<a href="mailto:a@example.com">a@example.com</a>&gt;'
+ATTR = f"Am Mo., 28. Dez. 2026 um 17:53 Uhr schrieb Heim-Agent {ADRESSE}:"
+
+
+@pytest.mark.parametrize("einzeilig", [True, False])
+@pytest.mark.parametrize(
+    "quelle",
+    [
+        # Gmail
+        f'<div dir="ltr">Abfahrt 9 Uhr</div>\n<br>\n<div class="gmail_quote">\n'
+        f'<div class="gmail_attr">{ATTR}<br></div>\n'
+        f"<blockquote>Ergebnis ALT</blockquote></div>",
+        # Apple Mail
+        f'<div>Abfahrt 9 Uhr</div>\n<blockquote type="cite">\n<div>Am 28.12.2026 um 17:53 '
+        f"schrieb Heim-Agent {ADRESSE}:</div>\n<br>\n<div>Ergebnis ALT</div></blockquote>",
+        # Absaetze, englisch
+        "<p>Abfahrt 9 Uhr</p>\n<p>On 12/28/26 5:53 PM, Heim-Agent wrote:</p>"
+        "<blockquote><p>Ergebnis ALT</p></blockquote>",
+    ],
+)
+def test_zitat_in_reiner_html_mail_wird_abgeschnitten(quelle, einzeilig):
+    mail = email.message.EmailMessage()
+    mail.set_content(quelle.replace("\n", "") if einzeilig else quelle, subtype="html")
+    assert antwort.text_herausschaelen(antwort._nur_text(mail)) == "Abfahrt 9 Uhr"
+
+
+def test_html_zeichen_werden_dekodiert():
+    mail = email.message.EmailMessage()
+    mail.set_content("<ul><li>M&uuml;ller &amp; Co</li><li>9&nbsp;Uhr</li></ul>", subtype="html")
+    zeilen = [z.strip() for z in antwort._nur_text(mail).splitlines() if z.strip()]
+    assert zeilen == ["Müller & Co", "9\xa0Uhr"]
 
 
 def test_ueberlanger_text_wird_gekappt():
@@ -552,6 +688,20 @@ def test_trenner_ohne_leerzeichen():
 
 
 @pytest.mark.parametrize(
+    "rest",
+    ["\n".join(f"Punkt {i}" for i in range(9)), "Bitte Stuttgart, nicht Berlin. " * 3],
+)
+def test_trenner_mit_langem_rest_bleibt(rest):
+    roh = f"Hallo\n--\n{rest.strip()}"
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_zweiter_trenner_schneidet_die_signatur_ab():
+    eigen = "Hallo\n--\n" + "\n".join(f"Punkt {i}" for i in range(9))
+    assert antwort.text_herausschaelen(f"{eigen}\n-- \nMax Muster") == eigen
+
+
+@pytest.mark.parametrize(
     "gruss",
     [
         "Viele Gr\u00fc\u00dfe",
@@ -849,6 +999,24 @@ def test_unbekannter_zeichensatz_im_text_wirft_nicht():
         b"Content-Transfer-Encoding: 8bit\r\n\r\nAntwort\r\n"
     )
     assert antwort._nur_text(email.message_from_bytes(roh)).strip() == "Antwort"
+
+
+@pytest.mark.parametrize("zeichensatz", ["utf\x00", "idna"])
+def test_unbrauchbarer_zeichensatz_faellt_auf_utf8_zurueck(zeichensatz):
+    assert antwort._dekodieren("Grüße".encode(), zeichensatz) == "Grüße"
+
+
+def test_abweichender_absender_steht_nicht_im_log(db, imap_env, mails, caplog, monkeypatch):
+    monkeypatch.setenv("NOTIFY_EMAIL_FLORIAN", "florian@example.com")
+    task_id, token = _erledigt(db)
+    absender = "Fremd <fremd@example.com>\nERROR gefaelscht"
+    p = FakePostfach([("1", f"Re: x [#{task_id}-{token}]", absender, "Hallo", "<a@x>")])
+    with caplog.at_level("INFO", logger="antwort"):
+        assert antwort.hole_antworten(db, postfach=p) == 1
+    warnungen = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnungen) == 1
+    assert "fremd@example.com" not in warnungen[0]
+    assert "\n" not in warnungen[0]
 
 
 # --- eine kaputte Mail haelt die anderen nicht auf --------------------------
