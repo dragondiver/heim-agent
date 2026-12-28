@@ -17,8 +17,9 @@ git-ignored — nie lesen, ausgeben oder committen, nur sourcen.
 
 ## Konventionen
 
-- Code-Kommentare auf Deutsch, ae/oe/ue statt Umlaute; Prosa in Doku und
-  Commits mit echten Umlauten.
+- Neue Code-Kommentare und neue Doku auf Englisch. Bestehende deutsche Texte bleiben,
+  bis ein Auftrag sie umstellt. Commits, PRs und Issues bleiben Deutsch. Deutsche
+  Code-Kommentare schreiben ae/oe/ue, Prosa in Doku und Commits echte Umlaute.
 - Neue Selektionsstellen auf `tasks` filtern **positiv** auf ihren
   `konsument` (Tabelle in `README.de.md`). `deliver.py` bleibt absichtlich ungefiltert.
 - `README.md` ist Englisch, `README.de.md` ist Deutsch. Eine Änderung an einer Fassung
