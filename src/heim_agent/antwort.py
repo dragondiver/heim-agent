@@ -20,6 +20,7 @@ markiert, nicht verschoben — sie kostet uns einen Zeichenkettenvergleich.
 import email
 import email.header
 import email.message
+import html
 import imaplib
 import logging
 import os
@@ -57,17 +58,30 @@ ZITAT = re.compile(
 )
 
 # "Am … schrieb" und "On … wrote" stehen auch in normalen Saetzen. Ein
-# Zitatkopf ist es erst mit Datum oder Uhrzeit (die setzt jedes Mailprogramm)
-# und einem Beleg: Doppelpunkt am Ende oder danach eine Zeile mit ">".
-# "Am Freitag schrieb Karin:" hat kein Datum und bleibt deshalb stehen.
-ZITATKOPF_ANFANG = re.compile(r"^\s*(Am|On)\s", re.IGNORECASE)
+# Zitatkopf ist es erst, wenn Datum oder Uhrzeit direkt folgen (davor hoechstens
+# der Wochentag, so schreiben es die Mailprogramme) und ein Beleg da ist:
+# Doppelpunkt am Ende oder danach eine Zeile mit ">".
+_WOCHENTAG = (
+    r"(?:Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonnabend|Sonntag"
+    r"|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"
+    r"|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Mo|Di|Mi|Do|Fr|Sa|So)\b\.?,?\s+"
+)
+_MONAT = r"(?:Jan|Jän|Feb|Mär|Mar|Apr|Mai|May|Jun|Jul|Aug|Sep|Okt|Oct|Nov|Dez|Dec)[a-zä]*\.?"
+ZITATKOPF_ANFANG = re.compile(
+    rf"^\s*(?:Am|On)\s+(?:{_WOCHENTAG})?"
+    r"(?:\d{4}|\d{1,2}[./]\d{1,2}[./]|\d{1,2}:\d{2}"
+    rf"|\d{{1,2}}\.?\s+{_MONAT}|{_MONAT}\s+\d{{1,2}})",
+    re.IGNORECASE,
+)
 ZITATKOPF_VERB = re.compile(r"\b(schrieb|wrote)\b", re.IGNORECASE)
-ZITATKOPF_DATUM = re.compile(r"\d{4}|\d{1,2}:\d{2}|\d{1,2}\.\d{1,2}\.|\d{1,2}/\d{1,2}/\d{2}")
+# Yahoo und web.de: "hat X <a@b> Folgendes geschrieben:". Gilt nur mit Adresse,
+# sonst ginge "Am 3.8. hatte ich Folgendes geschrieben:" verloren.
+ZITATKOPF_FOLGENDES = re.compile(r"\bFolgendes\s+geschrieben\b", re.IGNORECASE)
+# Umbrochen wird ein Kopf wegen "Name <adresse>". Ohne das sind mehrere Zeilen
+# eigener Text.
+ZITATKOPF_ADRESSE = re.compile(r"<\s*[^<>\s]*@")
 # So viele Zeilen darf ein umbrochener Zitatkopf haben.
 ZITATKOPF_ZEILEN = 3
-# Gross geschrieben am Zeilenanfang: Hier beginnt ein neuer Satz oder Kopf, keine
-# Fortsetzung. "AM" (Uhrzeit nach einem Umbruch) zaehlt nicht.
-ZITATKOPF_NEU = re.compile(r"^\s*(Am|On)\s")
 
 # "Von:"/"From:" allein ist kein Zitatkopf: "Von: Stuttgart Hbf / Nach: Berlin"
 # steht auch in einer echten Antwort. Ein Zitatkopf hat in den naechsten
@@ -187,26 +201,30 @@ def _ist_zitatkopf(folgezeilen: list[str]) -> bool:
     return any(KOPF_BEWEIS.match(z) for z in naechste)
 
 
-def _ist_am_schrieb_kopf(zeilen: list[str]) -> bool:
-    """Beginnt mit der ersten Zeile ein "Am … schrieb"-Kopf, auch umbrochen?"""
-    if not ZITATKOPF_ANFANG.match(zeilen[0]):
+def _ist_am_schrieb_kopf(zeilen: list[str], ab: int) -> bool:
+    """Beginnt in Zeile ``ab`` ein "Am … schrieb"-Kopf, auch umbrochen?"""
+    if not ZITATKOPF_ANFANG.match(zeilen[ab]):
         return False
     kopf: list[str] = []
-    for i, zeile in enumerate(zeilen[:ZITATKOPF_ZEILEN]):
+    for i in range(ab, min(ab + ZITATKOPF_ZEILEN, len(zeilen))):
+        zeile = zeilen[i]
         if not zeile.strip() or zeile.lstrip().startswith(">"):
             break
-        if i and ZITATKOPF_NEU.match(zeile):
-            break
-        kopf.append(zeile.strip())
+        if i > ab and ZITATKOPF_ANFANG.match(zeile):
+            break  # hier beginnt der naechste Kopf, die Zeilen davor sind eigene
+        # Manche Programme haengen eine unsichtbare Schreibrichtungsmarke an.
+        kopf.append(zeile.strip().strip("\u200e\u200f"))
         text = " ".join(kopf)
-        # Umbrochen wird ein Kopf wegen der Adresse. Ohne "@" sind mehrere
-        # Zeilen eigener Text.
-        if i and "@" not in text:
+        if i > ab and not ZITATKOPF_ADRESSE.search(text):
             continue
-        if not (ZITATKOPF_VERB.search(text) and ZITATKOPF_DATUM.search(text)):
+        if not (ZITATKOPF_VERB.search(text) or ("@" in text and ZITATKOPF_FOLGENDES.search(text))):
             continue
-        danach = next((z for z in zeilen[i + 1 :] if z.strip()), "")
-        if text.endswith(":") or danach.lstrip().startswith(">"):
+        if text.endswith(":"):
+            return True
+        j = i + 1
+        while j < len(zeilen) and not zeilen[j].strip():
+            j += 1
+        if j < len(zeilen) and zeilen[j].lstrip().startswith(">"):
             return True
     return False
 
@@ -216,7 +234,7 @@ def text_herausschaelen(roh: str) -> str:
     alle = (roh or "").splitlines()
     zeilen: list[str] = []
     for i, zeile in enumerate(alle):
-        if ZITAT.match(zeile) or _ist_am_schrieb_kopf(alle[i:]):
+        if ZITAT.match(zeile) or _ist_am_schrieb_kopf(alle, i):
             break
         if KOPF_ANFANG.match(zeile) and _ist_zitatkopf(alle[i + 1 :]):
             break
@@ -402,9 +420,14 @@ def _dekodieren(roh: bytes, zeichensatz: str | None) -> str:
         return roh.decode("utf-8", "replace")
 
 
+# Im HTML stehen Zeilenwechsel als Marken. Ohne sie stuende das Zitat in
+# derselben Zeile wie sein Kopf, und der Kopf endete nicht mehr auf ":".
+HTML_UMBRUCH = re.compile(r"<br\b[^>]*>|</(?:div|p|li|tr)\s*>|<blockquote\b[^>]*>", re.IGNORECASE)
+
+
 def _nur_text(nachricht: email.message.Message) -> str:
     """text/plain bevorzugen; gibt es nur HTML, die Marken grob entfernen."""
-    html = ""
+    hypertext = ""
     for teil in nachricht.walk() if nachricht.is_multipart() else [nachricht]:
         if teil.get_content_maintype() == "multipart":
             continue
@@ -414,9 +437,11 @@ def _nur_text(nachricht: email.message.Message) -> str:
         text = _dekodieren(roh, teil.get_content_charset())
         if teil.get_content_type() == "text/plain":
             return text
-        if teil.get_content_type() == "text/html" and not html:
-            html = text
-    return re.sub(r"<[^>]+>", " ", html) if html else ""
+        if teil.get_content_type() == "text/html" and not hypertext:
+            hypertext = text
+    ohne_marken = re.sub(r"<[^>]+>", " ", HTML_UMBRUCH.sub("\n", hypertext))
+    # Erst jetzt, sonst hielte der Schritt davor "&lt;a@b&gt;" fuer eine Marke.
+    return html.unescape(ohne_marken)
 
 
 def _fehler_melden(conn: psycopg.Connection, notifier, fehler: Exception) -> None:

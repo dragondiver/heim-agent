@@ -1,3 +1,5 @@
+import email.message
+
 import psycopg
 import pytest
 from psycopg.pq import TransactionStatus
@@ -264,8 +266,83 @@ def test_satz_mit_am_schrieb_bleibt(roh):
 
 
 def test_eigene_zeile_direkt_vor_dem_kopf_bleibt():
-    roh = "Am Freitag passt es.\nAm 14.08.2026 um 09:00 schrieb Heim-Agent <a@example.com>:\n alt"
-    assert antwort.text_herausschaelen(roh) == "Am Freitag passt es."
+    roh = "Am 1.8. passt es\nAm 14.08.2026 um 09:00 schrieb Heim-Agent <a@example.com>:\n alt"
+    assert antwort.text_herausschaelen(roh) == "Am 1.8. passt es"
+
+
+@pytest.mark.parametrize(
+    "roh",
+    [
+        "On the way back we should stop at 14:30 in Ulm because my mother, as you may "
+        "remember from last week, wrote down these things:\n- bread",
+        "Am 14.08.2026 um 09:00 kommt der Zug.\nKarin schrieb mir von karin@example.com "
+        "dazu:\nBitte abholen.",
+        "Am Freitag um 9:00 schrieb Karin:\nIch komme spaeter.",
+        "Am Freitag schrieb der Vermieter zu Wohnung 1204:\nBitte pruefen.",
+        "Am 3.8. hatte ich Folgendes geschrieben:\nBitte Stuttgart",
+        # vier Zeilen sind kein umbrochener Kopf
+        "Am 14.08.2026 um 09:00\nkommt der Zug\nmit Karin\nsie schrieb <k@example.com>:",
+        # eine Leerzeile beendet den Kopf
+        "Am 14.08.2026 um 09:00 kommt der Zug\n\nKarin schrieb <k@example.com>:\nBitte.",
+    ],
+)
+def test_eigener_text_mit_am_oder_on_bleibt(roh):
+    assert antwort.text_herausschaelen(roh) == roh
+
+
+def test_zitatzeile_beendet_den_kopf():
+    roh = "Am 14.08.2026 um 09:00 kommt der Zug\n> Karin schrieb <k@example.com>:"
+    assert antwort.text_herausschaelen(roh) == "Am 14.08.2026 um 09:00 kommt der Zug"
+
+
+@pytest.mark.parametrize(
+    "kopf",
+    [
+        "Am Montag, 28. Dezember 2026 um 17:53:00 MEZ hat Heim-Agent <a@example.com> "
+        "Folgendes geschrieben:",
+        "Am Montag, 28. Dezember 2026 um 17:53:00 MEZ hat Heim-Agent <a@example.com> "
+        "Folgendes\ngeschrieben:",
+        "Am Montag, 28. Dezember schrieb Heim-Agent:",
+        "Am 28.12.2026 um 17:53 schrieb Heim-Agent <a@example.com>:\u200e",
+        "Am 28.12.2026 um 17:53 schrieb\nOn Behalf Team <a@example.com>:",
+        "On Dec 28, 2026, at 5:53\u202fPM, Heim-Agent <a@example.com> wrote:",
+    ],
+)
+def test_weitere_zitatkoepfe_schneiden_ab(kopf):
+    assert antwort.text_herausschaelen(f"{VORSATZ}{kopf}\n\n alter Text") == VORSATZ.strip()
+
+
+ADRESSE = '&lt;<a href="mailto:a@example.com">a@example.com</a>&gt;'
+ATTR = f"Am Mo., 28. Dez. 2026 um 17:53 Uhr schrieb Heim-Agent {ADRESSE}:"
+
+
+@pytest.mark.parametrize("einzeilig", [True, False])
+@pytest.mark.parametrize(
+    "quelle",
+    [
+        # Gmail
+        f'<div dir="ltr">Abfahrt 9 Uhr</div>\n<br>\n<div class="gmail_quote">\n'
+        f'<div class="gmail_attr">{ATTR}<br></div>\n'
+        f"<blockquote>Ergebnis ALT</blockquote></div>",
+        # Apple Mail
+        f'<div>Abfahrt 9 Uhr</div>\n<blockquote type="cite">\n<div>Am 28.12.2026 um 17:53 '
+        f"schrieb Heim-Agent {ADRESSE}:</div>\n<br>\n<div>Ergebnis ALT</div></blockquote>",
+        # Absaetze, englisch
+        "<p>Abfahrt 9 Uhr</p>\n<p>On 12/28/26 5:53 PM, Heim-Agent wrote:</p>"
+        "<blockquote><p>Ergebnis ALT</p></blockquote>",
+    ],
+)
+def test_zitat_in_reiner_html_mail_wird_abgeschnitten(quelle, einzeilig):
+    mail = email.message.EmailMessage()
+    mail.set_content(quelle.replace("\n", "") if einzeilig else quelle, subtype="html")
+    assert antwort.text_herausschaelen(antwort._nur_text(mail)) == "Abfahrt 9 Uhr"
+
+
+def test_html_zeichen_werden_dekodiert():
+    mail = email.message.EmailMessage()
+    mail.set_content("<ul><li>M&uuml;ller &amp; Co</li><li>9&nbsp;Uhr</li></ul>", subtype="html")
+    zeilen = [z.strip() for z in antwort._nur_text(mail).splitlines() if z.strip()]
+    assert zeilen == ["Müller & Co", "9\xa0Uhr"]
 
 
 def test_ueberlanger_text_wird_gekappt():
