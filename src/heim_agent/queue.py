@@ -28,6 +28,24 @@ STALE_RUNNING_MINUTES = 10
 # drei Rueckholungen) ist Schluss und jemand erfaehrt es.
 MAX_CLAIM_ATTEMPTS = 3
 
+# What the worker may take right now: due and old enough, or left 'running' by
+# someone who never finished. claim_task and has_claimable_task share it, so
+# the two cannot drift apart. Parameters: min_age_minutes, STALE_RUNNING_MINUTES.
+_CLAIMABLE = """
+    (
+        status = 'queued'
+        AND (scheduled_for IS NULL OR scheduled_for <= now())
+        AND coalesce(scheduled_for, created_at) <= now() - make_interval(mins => %s)
+        AND konsument = 'heim-agent'
+    )
+    OR (
+        -- liegengeblieben: hat jemand geholt und nie beendet
+        status = 'running'
+        AND started_at < now() - make_interval(mins => %s)
+        AND konsument = 'heim-agent'
+    )
+"""
+
 
 def add_task(
     conn: psycopg.Connection,
@@ -73,26 +91,14 @@ def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[st
     _erschoepfte_abschliessen(conn)
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
-            """
+            f"""
             UPDATE tasks SET status = 'running', started_at = now(),
                 -- jede Rueckholung einer liegengebliebenen Aufgabe zaehlt
                 claim_attempts = claim_attempts
                     + CASE WHEN status = 'running' THEN 1 ELSE 0 END
             WHERE id = (
                 SELECT id FROM tasks
-                WHERE (
-                        status = 'queued'
-                        AND (scheduled_for IS NULL OR scheduled_for <= now())
-                        AND coalesce(scheduled_for, created_at)
-                            <= now() - make_interval(mins => %s)
-                        AND konsument = 'heim-agent'
-                      )
-                   OR (
-                        -- liegengeblieben: hat jemand geholt und nie beendet
-                        status = 'running'
-                        AND started_at < now() - make_interval(mins => %s)
-                        AND konsument = 'heim-agent'
-                      )
+                WHERE {_CLAIMABLE}
                 ORDER BY id
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
@@ -103,6 +109,25 @@ def claim_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> dict[st
         ).fetchone()
     conn.commit()
     return row
+
+
+def has_claimable_task(conn: psycopg.Connection, *, min_age_minutes: int = 0) -> bool:
+    """Would claim_task hand out a task right now? Takes nothing, counts nothing.
+
+    claim_task first fails the tasks that used up MAX_CLAIM_ATTEMPTS, so they
+    are left out here.
+    """
+    row = conn.execute(
+        f"""
+        SELECT EXISTS (
+            SELECT 1 FROM tasks
+            WHERE ({_CLAIMABLE})
+              AND NOT (status = 'running' AND claim_attempts >= %s)
+        )
+        """,
+        (min_age_minutes, STALE_RUNNING_MINUTES, MAX_CLAIM_ATTEMPTS),
+    ).fetchone()
+    return row[0]
 
 
 def _erschoepfte_abschliessen(conn: psycopg.Connection) -> None:
