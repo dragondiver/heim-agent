@@ -212,6 +212,16 @@ def test_erschoepfte_aufgabe_blockiert_die_naechste_nicht(db, monkeypatch):
     assert queue.get_task(db, kaputt)["status"] == "failed"
 
 
+def test_used_up_task_is_not_claimable(db):
+    task_id = _add(db)
+    queue.claim_task(db)
+    db.execute("UPDATE tasks SET claim_attempts = %s", (queue.MAX_CLAIM_ATTEMPTS,))
+    _altern(db, task_id)
+    before = queue.get_task(db, task_id)
+    assert queue.has_claimable_task(db) is False
+    assert queue.get_task(db, task_id) == before
+
+
 def test_normale_aufgaben_bleiben_unberuehrt(db, monkeypatch):
     senden = MagicMock(return_value=True)
     monkeypatch.setattr("heim_agent.notify.send", senden)
