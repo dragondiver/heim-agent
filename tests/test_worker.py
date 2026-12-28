@@ -134,24 +134,45 @@ def test_no_budget_mail_for_a_task_the_worker_would_not_take(db, due_in_days):
     notify.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "attempts, mails", [(0, 1), (queue.MAX_CLAIM_ATTEMPTS, 0)], ids=["stale", "used_up"]
-)
-def test_budget_mail_for_abandoned_running_task(db, attempts, mails):
-    """claim_task would take over a stale task, but not one that used up its attempts."""
-    _exhaust_budget(db)
-    tid = _task(db)
+def _abandon(db, task_id, attempts):
+    """Leave the task 'running' long enough to count as abandoned."""
     db.execute(
         "UPDATE tasks SET status = 'running', claim_attempts = %s, "
         "started_at = now() - make_interval(mins => %s) WHERE id = %s",
-        (attempts, queue.STALE_RUNNING_MINUTES + 5, tid),
+        (attempts, queue.STALE_RUNNING_MINUTES + 5, task_id),
     )
     db.commit()
+
+
+def test_budget_mail_for_abandoned_running_task(db):
+    """claim_task would take over a stale task, so it counts as waiting."""
+    _exhaust_budget(db)
+    tid = _task(db)
+    _abandon(db, tid, attempts=0)
     before = queue.get_task(db, tid)
     notify = MagicMock(return_value=True)
     _run(db, notify)
-    assert notify.call_count == mails
+    notify.assert_called_once()
     assert queue.get_task(db, tid) == before
+
+
+def test_used_up_task_fails_even_past_the_budget(db, monkeypatch):
+    _exhaust_budget(db)
+    tid = _task(db)
+    _abandon(db, tid, attempts=queue.MAX_CLAIM_ATTEMPTS)
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(queue.notify, "send", send)
+    notify = MagicMock(return_value=True)
+
+    assert _run(db, notify) is False
+    assert queue.get_task(db, tid)["status"] == "failed"
+    send.assert_called_once()
+    assert "gescheitert" in send.call_args[0][0]
+    notify.assert_not_called()
+
+    assert _run(db, notify) is False
+    send.assert_called_once()
+    notify.assert_not_called()
 
 
 def test_wiederkehr_legt_folgeaufgabe_an(db):
