@@ -6,8 +6,19 @@
 # lag auf dem Pi, im Log stand weiter der alte Code, und die Fehlersuche ging
 # an der falschen Stelle weiter. Deshalb hier beides zusammen.
 #
-# Aufruf vom Mac aus, im Repo-Wurzelverzeichnis:  deploy/push.sh
+# Aufruf vom Mac aus, im Repo-Wurzelverzeichnis:  deploy/push.sh [--ziel HOST]
 set -euo pipefail
+
+# Arguments win over the environment variables of the same name. An unknown argument stops the
+# script before it touches the Pi, so a typo never turns into a real deploy.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ziel)
+      case "${2:-}" in '' | -*) echo "Fehler: --ziel braucht einen Hostnamen." >&2; exit 2 ;; esac
+      ZIEL=$2; shift 2 ;;
+    *) echo "Fehler: unbekanntes Argument $1 (erlaubt: --ziel HOST)." >&2; exit 2 ;;
+  esac
+done
 
 ZIEL=${ZIEL:-raspi-agent.local}
 PFAD=${PFAD:-heim-agent}
