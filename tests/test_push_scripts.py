@@ -95,3 +95,10 @@ def test_env_push_wrong_arguments_stop_before_the_first_ssh(tmp_path, args):
     result, calls = run(tmp_path, "pi-env-push.sh", *args)
     assert result.returncode == 2
     assert calls == ""
+
+
+@pytest.mark.parametrize("target", ["pi.invalid", ":/tmp/x", "pi.invalid:"])
+def test_env_push_rejects_a_bad_target_variable(tmp_path, target):
+    result, calls = run(tmp_path, "pi-env-push.sh", "rundfunk", "--ja", ZIEL=target)
+    assert result.returncode == 2
+    assert calls == ""

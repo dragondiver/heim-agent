@@ -32,11 +32,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ja) ja=1; shift ;;
     --ziel)
-      case "${2:-}" in
-        -* | :* | *:) echo "Fehler: --ziel braucht host:pfad." >&2; exit 2 ;;
-        *:*) ZIEL=$2; shift 2 ;;
-        *) echo "Fehler: --ziel braucht host:pfad." >&2; exit 2 ;;
-      esac ;;
+      [ -n "${2:-}" ] || { echo "Fehler: --ziel braucht host:pfad." >&2; exit 2; }
+      ZIEL=$2; shift 2 ;;
     *) echo "Fehler: unbekanntes Argument $1 (erlaubt: --ja, --ziel HOST:PFAD)." >&2; exit 2 ;;
   esac
 done
@@ -53,6 +50,13 @@ case "$repo" in
 esac
 
 if [ -n "${ZIEL:-}" ]; then
+  # A bare host (e.g. a ZIEL exported for push.sh) would become the path as well, and the
+  # secrets would end up in a file named after the host.
+  case "$ZIEL" in
+    -* | :* | *:) echo "Fehler: Ziel '$ZIEL' ist nicht host:pfad." >&2; exit 2 ;;
+    *:*) ;;
+    *) echo "Fehler: Ziel '$ZIEL' ist nicht host:pfad." >&2; exit 2 ;;
+  esac
   host=${ZIEL%%:*}
   pfad=${ZIEL#*:}
 fi
