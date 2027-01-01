@@ -13,19 +13,30 @@
 # Kein Neustart: Das Skript nennt nur die Dienste, die die neue .env erst nach
 # einem Neustart sehen. Neustarts bleiben Supervised wie jeder Deploy.
 #
-# Aufruf vom Mac aus:  deploy/pi-env-push.sh <repo> [--ja]
+# Aufruf vom Mac aus:  deploy/pi-env-push.sh <repo> [--ja] [--ziel HOST:PFAD]
 #   <repo>       heim-agent | sprachkurs | rundfunk | telefon-ai | kuechen-display
 #   --ja         ohne Rueckfrage schreiben
 #   QUELLE=…     andere Quelldatei statt ~/Development/<repo>/.env (Tests)
-#   ZIEL=…       anderes Ziel als host:pfad, z. B. raspi-agent.local:/tmp/x/.env (Tests)
+#   --ziel …     anderes Ziel als host:pfad, z. B. raspi-agent.local:/tmp/x/.env (Tests);
+#                ZIEL=… als Variable davor geht auch
 # Pfade ohne fuehrendes / gelten auf dem Pi relativ zum Home-Verzeichnis, und
 # $pfad wird absichtlich schon auf dem Mac in die ssh-Befehle eingesetzt.
 # shellcheck disable=SC2029
 set -euo pipefail
 
 repo=${1:-}
+[ $# -gt 0 ] && shift
 ja=0
-[ "${2:-}" = "--ja" ] && ja=1
+# An unknown argument stops the script before it reads or writes anything.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ja) ja=1; shift ;;
+    --ziel)
+      [ -n "${2:-}" ] || { echo "Fehler: --ziel braucht host:pfad." >&2; exit 2; }
+      ZIEL=$2; shift 2 ;;
+    *) echo "Fehler: unbekanntes Argument $1 (erlaubt: --ja, --ziel HOST:PFAD)." >&2; exit 2 ;;
+  esac
+done
 
 case "$repo" in
   heim-agent) host=raspi-agent.local; pfad='heim-agent/.env'; dienste="heim-worker home-mcp" ;;
@@ -34,11 +45,18 @@ case "$repo" in
   telefon-ai) host=telefon-ki.local;  pfad='telefon-ai/.env'; dienste="kitelefon" ;;
   kuechen-display) host=kuechen-display.local; pfad='kuechen-display/.env'; dienste="kuechen-dienst" ;;
   *)
-    echo "Aufruf: $0 heim-agent|sprachkurs|rundfunk|telefon-ai|kuechen-display [--ja]" >&2
+    echo "Aufruf: $0 heim-agent|sprachkurs|rundfunk|telefon-ai|kuechen-display [--ja] [--ziel HOST:PFAD]" >&2
     exit 2 ;;
 esac
 
 if [ -n "${ZIEL:-}" ]; then
+  # A bare host (e.g. a ZIEL exported for push.sh) would become the path as well, and the
+  # secrets would end up in a file named after the host.
+  case "$ZIEL" in
+    -* | :* | *:) echo "Fehler: Ziel '$ZIEL' ist nicht host:pfad." >&2; exit 2 ;;
+    *:*) ;;
+    *) echo "Fehler: Ziel '$ZIEL' ist nicht host:pfad." >&2; exit 2 ;;
+  esac
   host=${ZIEL%%:*}
   pfad=${ZIEL#*:}
 fi
